@@ -1,9 +1,15 @@
 // betaling — Supabase Edge Function
 //
-// Twee dingen, allebei vanuit de browser van de bezoeker aan te roepen:
+// Vanuit de browser van de bezoeker aan te roepen:
 //
-//   { "action": "start",  ... }   aanmelding bewaren en de betaling openen
+//   { "action": "start",  ... }       aanmelding bewaren en de betaling openen
+//   { "action": "boek-start", ... }   boekbestelling bewaren en de betaling openen (03-12)
 //   { "action": "status", "kenmerk": "TIB-..." }   hoe staat het ermee
+//   { "action": "adres", ... }        adres nasturen na het betalen
+//
+// Online betalen staat pas open als in pagina_teksten de instelling
+// instellingen/online_betalen op 'aan' staat (sql/mollie-klaarzetten.sql).
+// Met de testsleutel mag het altijd, om te kunnen testen.
 //
 // Waarom dit op de server moet en niet in de browser kan:
 //
@@ -26,6 +32,45 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { CORS, json, mollieVerzoek, naarBetaalstatus, euroTekst, isTestModus } from '../_shared/mollie.ts'
+import { stuurBevestigingAlsNodig } from '../_shared/bevestiging.ts'
+
+// deno-lint-ignore no-explicit-any
+async function onlineBetalenAan(db: any): Promise<boolean> {
+  const { data } = await db.from('pagina_teksten').select('tekst')
+    .eq('pagina', 'instellingen').eq('sleutel', 'online_betalen').maybeSingle()
+  return String((data && data.tekst) || '').trim().toLowerCase() === 'aan'
+}
+
+/* Overboeking houdt een plek 12 à 14 dagen vast zonder dat er betaald is.
+   Bij een activiteit met een beperkt aantal plekken laten we hem daarom weg
+   (keuze Giovanny, 03-12). Blijft er dan niets over, dan iDEAL. */
+function methodesVoorActiviteit(waarde: unknown, plekken: unknown): string[] {
+  let m = gekozenMethodes(waarde)
+  if (Number(plekken) > 0) {
+    m = m.filter((x) => x !== 'banktransfer')
+    if (m.length === 0) m = ['ideal']
+  }
+  return m
+}
+
+/* De prijs van het boek komt uit het CMS (pagina_teksten, boek/prijs), net
+   als op de site. Staat daar niets, dan de prijs uit de code van de site. */
+const BOEK_STANDAARDPRIJS = 20
+// deno-lint-ignore no-explicit-any
+async function boekGegevens(db: any): Promise<{ prijs: number, aan: boolean, naam: string }> {
+  const { data } = await db.from('pagina_teksten').select('sleutel, tekst').eq('pagina', 'boek')
+  const t: Record<string, string> = {}
+  ;(data || []).forEach((r: { sleutel: string, tekst: string | null }) => {
+    if (r.tekst !== null && String(r.tekst).trim() !== '') t[r.sleutel] = String(r.tekst).trim()
+  })
+  const ruw = parseFloat(String(t.prijs || '').replace(',', '.'))
+  const aanTekst = (t.bestellen_aan || '').toLowerCase()
+  return {
+    prijs: ruw > 0 ? ruw : BOEK_STANDAARDPRIJS,
+    aan: !(aanTekst === 'nee' || aanTekst === 'uit' || aanTekst === 'false' || aanTekst === '0'),
+    naam: t.boek_naam || 'Leven is spelen',
+  }
+}
 
 /* Waar mag de bezoeker na het betalen heen terugkeren? Een vaste lijst.
    Zou de browser dit vrij mogen bepalen, dan kan iemand de betaalpagina van
@@ -118,11 +163,42 @@ Deno.serve(async (req) => {
 
       const { data, error } = await db
         .from('aanmeldingen')
-        .select('betaalstatus, bedrag, personen, activiteit_id, mollie_id, adres')
+        .select('id, betaalstatus, bedrag, personen, activiteit_id, mollie_id, adres')
         .eq('kenmerk', kenmerk)
         .maybeSingle()
       if (error) throw error
-      if (!data) return json({ status: 'onbekend' })
+
+      /* Geen aanmelding? Dan misschien een boekbestelling (03-12). */
+      if (!data) {
+        const { data: boek, error: boekFout } = await db
+          .from('boek_bestellingen')
+          .select('id, betaalstatus, totaal_bedrag, aantal, mollie_id')
+          .eq('kenmerk', kenmerk)
+          .maybeSingle()
+        if (boekFout) throw boekFout
+        if (!boek) return json({ status: 'onbekend' })
+        let bstatus = boek.betaalstatus || 'open'
+        if (bstatus === 'open' && boek.mollie_id) {
+          try {
+            const betaling = await mollieVerzoek('/payments/' + boek.mollie_id)
+            const verse = naarBetaalstatus(betaling.status)
+            if (verse !== bstatus) {
+              bstatus = verse
+              await db.from('boek_bestellingen').update({
+                betaalstatus: verse,
+                betaald_op: verse === 'betaald' ? (betaling.paidAt || new Date().toISOString()) : null,
+              }).eq('id', boek.id)
+            }
+          } catch (e) {
+            console.error('status navragen mislukt', String(e))
+          }
+        }
+        if (bstatus === 'betaald') {
+          await db.from('boek_bestellingen').update({ status: 'betaald' }).eq('id', boek.id).eq('status', 'nieuw')
+          try { await stuurBevestigingAlsNodig(db, 'boek', boek.id) } catch (e) { console.error('bevestiging mislukt', String(e)) }
+        }
+        return json({ status: bstatus, soort: 'boek', bedrag: boek.totaal_bedrag, aantal: boek.aantal })
+      }
 
       /* De webhook is de echte bron, maar die kan nog onderweg zijn: Mollie
          stuurt hem soms een tel later dan dat de bezoeker al terug is. Staat
@@ -144,6 +220,9 @@ Deno.serve(async (req) => {
           console.error('status navragen mislukt', String(e))
         }
       }
+      if (status === 'betaald') {
+        try { await stuurBevestigingAlsNodig(db, 'aanmelding', data.id) } catch (e) { console.error('bevestiging mislukt', String(e)) }
+      }
 
       /* Het adres wordt bewust pas ná het betalen gevraagd — zo blijft het
          aanmeldformulier kort. Of het gevraagd wordt staat bij de activiteit
@@ -159,6 +238,7 @@ Deno.serve(async (req) => {
       }
       return json({
         status,
+        soort: 'activiteit',
         bedrag: data.bedrag,
         personen: data.personen,
         activiteit: naam,
@@ -196,8 +276,75 @@ Deno.serve(async (req) => {
       return json({ ok: true })
     }
 
+    /* ──────────────── boek bestellen en betalen (03-12) ────────────────
+       Zelfde aanpak als bij een activiteit: eerst de bestelling bewaren,
+       dan pas de betaling openen. De prijs rekenen we hier zelf uit. */
+    if (actie === 'boek-start') {
+      if (!(await onlineBetalenAan(db)) && !isTestModus()) {
+        return json({ error: 'Online betalen staat nog niet aan.' }, 400)
+      }
+      const boek = await boekGegevens(db)
+      if (!boek.aan) return json({ error: 'Het boek is op dit moment niet te bestellen.' }, 400)
+
+      const veld = (k: string, max = 120) => String(body[k] || '').trim().slice(0, max)
+      const email = veld('email', 200)
+      if (!isEmail(email)) return json({ error: 'Vul een geldig e-mailadres in.' }, 400)
+      const verplicht: Array<[string, string]> = [
+        ['voornaam', 'Vul je voornaam in.'], ['achternaam', 'Vul je achternaam in.'],
+        ['straat_huisnummer', 'Vul je straatnaam en huisnummer in.'],
+        ['postcode', 'Vul je postcode in.'], ['plaatsnaam', 'Vul je plaatsnaam in.'],
+      ]
+      for (const [k, melding] of verplicht) if (!veld(k)) return json({ error: melding }, 400)
+
+      let aantal = parseInt(String(body.aantal), 10)
+      if (isNaN(aantal) || aantal < 1) aantal = 1
+      if (aantal > 20) return json({ error: 'Bestel je meer dan 20 boeken? Mail ons dan even.' }, 400)
+
+      const totaal = Math.round(boek.prijs * aantal * 100) / 100
+      const kenmerk = maakKenmerk()
+      const { data: bestelling, error: insertFout } = await db
+        .from('boek_bestellingen')
+        .insert([{
+          voornaam: veld('voornaam'), achternaam: veld('achternaam'),
+          straat_huisnummer: veld('straat_huisnummer', 200), postcode: veld('postcode', 12),
+          plaatsnaam: veld('plaatsnaam'), telefoon: veld('telefoon', 40) || null,
+          email, aantal, totaal_bedrag: totaal,
+          betaalstatus: 'open', kenmerk,
+        }])
+        .select('id')
+        .single()
+      if (insertFout) throw insertFout
+
+      const herkomst = veiligeHerkomst(body.herkomst)
+      let betaling: any
+      try {
+        betaling = await mollieVerzoek('/payments', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: { currency: 'EUR', value: euroTekst(totaal) },
+            description: ('Thuis in de Buurt — boek ' + boek.naam).slice(0, 255),
+            redirectUrl: herkomst + '/?betaling=' + kenmerk,
+            webhookUrl: supabaseUrl + '/functions/v1/betaling-webhook',
+            metadata: { boek_bestelling_id: bestelling.id, kenmerk },
+          }),
+        })
+      } catch (e) {
+        await db.from('boek_bestellingen').update({ betaalstatus: 'mislukt' }).eq('id', bestelling.id)
+        console.error('boekbetaling aanmaken mislukt', String(e))
+        return json({ error: 'Het betalen kon niet worden gestart. Probeer het zo nog eens.' }, 502)
+      }
+      await db.from('boek_bestellingen').update({ mollie_id: betaling.id }).eq('id', bestelling.id)
+      const betaalUrl = betaling._links && betaling._links.checkout && betaling._links.checkout.href
+      if (!betaalUrl) return json({ error: 'Het betalen kon niet worden gestart. Probeer het zo nog eens.' }, 502)
+      console.log('boekbetaling gestart', JSON.stringify({ kenmerk, bestelling: bestelling.id, bedrag: euroTekst(totaal), test: isTestModus() }))
+      return json({ betaalUrl, kenmerk, bedrag: totaal })
+    }
+
     /* ──────────────── betaling starten ──────────────── */
     if (actie !== 'start') return json({ error: 'Onbekende actie.' }, 400)
+    if (!(await onlineBetalenAan(db)) && !isTestModus()) {
+      return json({ error: 'Online betalen staat nog niet aan.' }, 400)
+    }
 
     const activiteitId = parseInt(String(body.activiteit_id).replace(/^[a-zA-Z]+/, ''), 10)
     if (isNaN(activiteitId)) return json({ error: 'Geen geldige activiteit.' }, 400)
@@ -302,7 +449,7 @@ Deno.serve(async (req) => {
     const herkomst = veiligeHerkomst(body.herkomst)
     const omschrijving = ('Thuis in de Buurt — ' + (act.naam || 'activiteit')).slice(0, 255)
 
-    const methodes = gekozenMethodes(act.betaalmethodes)
+    const methodes = methodesVoorActiviteit(act.betaalmethodes, act.plekken)
 
     let betaling: any
     try {

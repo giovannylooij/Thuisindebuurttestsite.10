@@ -1,6 +1,6 @@
 # To-do & stand van zaken — Thuis in de Buurt
 
-*Bijgewerkt: 20 november 2026 (stand betalen via Mollie toegevoegd)*
+*Bijgewerkt: 3 december 2026 (betalen via Mollie klaargezet)*
 
 ## Samenvatting
 
@@ -27,35 +27,47 @@ loopt mee, verwijderen wordt geblokkeerd zolang een categorie in gebruik is).
 
 ---
 
-## 💳 Betalen via Mollie — stand 20-11-2026 (Margareth deel 5, punt "lukt betalen al?")
+## 💳 Betalen via Mollie — stand 03-12-2026: alles klaargezet, wacht op eigen account
 
-Mollie draait nog op een **testaccount**. Niets gaat live voordat er een eigen
-account voor Thuis in de Buurt is.
+Alles is gebouwd. Er gaat niets aan voor bezoekers tot de schakelaar om gaat.
+Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
 
-- **Doneren** werkt al, via Donorbox. Los daarvan: de rekening op naam van
-  "Livingstone" in het Donorbox-account nakijken (Giovanny).
-- **Betaalde activiteiten:** gebouwd en met de testsleutel getest (6/7-11),
-  maar uitgeschakeld. Nog te doen:
-  - [ ] **Eigen Mollie-account/websiteprofiel voor thuisindebuurt.nl.** Nu
-        staat er "Nexa Onderhoudsbedrijf" boven het bedrag op de betaalpagina.
-  - [ ] Bevestigingsmail na een geslaagde betaling (bestaat nog niet).
-  - [ ] Besluit overboeking: houdt 12–14 dagen een plek bezet. Voorstel:
-        alleen iDEAL bij activiteiten met een beperkt aantal plekken.
-  - [ ] Hintkaart "De koppeling met Mollie zit er nog niet in" weghalen.
-  - [ ] Live sleutel als Supabase-secret `MOLLIE_API_KEY` (Giovanny zelf,
-        nooit in chat of git), dan de drie schakelaars aan
-        (`TIB_BETALEN_AAN` in `beheer.html` én `bundle-src/detail.jsx`,
-        `TIB_MOLLIE_AAN` in `detail.jsx`), encode, pushen, live controleren.
-- **Boek:** nog géén online betaling. Bestelling komt in het CMS bij
-  Bestellingen; betalen gaat handmatig.
-  - [ ] Online betalen voor het boek bouwen met dezelfde Mollie-koppeling,
-        zodra het eigen account er is.
-  - [x] **Tot die tijd de boekpagina eerlijk maken** (gebouwd 20-11): de keuze
-        iDEAL/overboeking doet niets, en na het bestellen staat er
-        "We ontvangen de betaling van € … via iDEAL" terwijl er niet betaald
-        is (klacht Margareth). Nu: geen betaalkeuze meer, en "We nemen
-        contact met je op over de betaling van € …". Zodra online betalen
-        aangaat, dit in `bundle-src/boek.jsx` weer terugdraaien.
+**Klaar (03-12):**
+- [x] Betaalde activiteiten (al gebouwd 6/7-11).
+- [x] Boek online betalen: server rekent de prijs uit (CMS `boek.prijs`, anders € 20),
+      bestelling + betaalstatus in CMS bij Bestellingen; na betalen gaat de
+      bestelling vanzelf van "nieuw" naar "betaald".
+- [x] Bevestigingsmail na betalen (activiteit én boek), via de Hostnet-mailbox,
+      nooit dubbel. Verstuurt pas als `MAIL_WACHTWOORD` als secret staat.
+- [x] Eén schakelaar in de database: `pagina_teksten` instellingen/online_betalen.
+      Zet site, CMS én server tegelijk aan. Testen vooraf: `?betaaltest=1`
+      achter het adres (alleen in die browser), `?betaaltest=0` zet het uit.
+- [x] Overboeking: bij een activiteit met een maximum aantal plekken niet aangeboden.
+- [x] Hintkaarten "koppeling zit er nog niet in" vervangen.
+
+**Stappenlijst om aan te zetten:**
+1. [ ] `sql/mollie-klaarzetten.sql` draaien (kan nu al).
+2. [ ] Serverfuncties `betaling` en `betaling-webhook` opnieuw plaatsen
+       (inclusief `_shared/mail.ts` en `_shared/bevestiging.ts`). Webhook met
+       `--no-verify-jwt`.
+3. [ ] Secrets in Supabase (Giovanny zelf, nooit in chat of git):
+       `MAIL_WACHTWOORD` (wachtwoord van de afzender-mailbox), eventueel
+       `MAIL_AFZENDER` (standaard info@thuisindebuurt.nl) en `MAIL_KOPIE`.
+4. [ ] Testen met de testsleutel: `?betaaltest=1`, één proefbetaling door
+       Giovanny (activiteit en boek). Ik controleer status, CMS en mail.
+5. [ ] Eigen Mollie-account voor Thuis in de Buurt (KvK, bankrekening,
+       websiteprofiel thuisindebuurt.nl). Nu staat "Nexa Onderhoudsbedrijf"
+       op de betaalpagina.
+6. [ ] Live sleutel als secret `MOLLIE_API_KEY` (Giovanny zelf).
+7. [ ] Schakelaar aan:
+       `update pagina_teksten set tekst = 'aan' where pagina = 'instellingen' and sleutel = 'online_betalen';`
+       en live controleren.
+
+- **Doneren** blijft via Donorbox. Los daarvan: rekening "Livingstone" in het
+  Donorbox-account nakijken (Giovanny).
+- **Vertalen (EN/DE/FR):** voorlopig niet. Browsers vertalen de site zelf
+  (site staat als Nederlands gemarkeerd). Komt er echt vraag, dan automatisch
+  vertalen bij opslaan (DeepL), geen handwerk per item. (03-12)
 
 **Rode draad in de gevonden problemen:** op meerdere plekken bewaart het CMS
 gegevens alleen in de browser (`localStorage`), waardoor wijzigingen de live

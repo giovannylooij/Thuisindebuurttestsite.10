@@ -1164,7 +1164,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.291', datum: '03-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.292', datum: '03-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -4715,12 +4715,35 @@ window.ClubjesScreen = ClubjesScreen;
    De koppeling met Mollie zit hier nog niet in; de beheerder zet de
    betaalstatus voorlopig met de hand. */
 
-// Eén schakelaar voor de hele betaalfunctie. Staat hij uit, dan ziet de
-// beheerder er niets van: geen blok Betalen, geen tabbladen Deelnemers en
-// Checklist. De code blijft wel staan — op `true` zetten, opnieuw bouwen en
-// pushen is genoeg om hem aan te zetten. (Zelfde schakelaar op de site:
-// TIB_BETALEN_AAN in detail.jsx.)
-const TIB_BETALEN_AAN = false;
+// Eén schakelaar voor de hele betaalfunctie, in de database (03-12):
+// pagina_teksten, instellingen / online_betalen = 'aan'. Dezelfde instelling
+// zet het op de site aan (tibOnlineBetalen in ui.jsx) en laat de server
+// betalingen toe. Staat hij uit, dan ziet de beheerder er niets van: geen
+// blok Betalen, geen tabbladen Deelnemers en Checklist.
+// Om alvast een betaalde activiteit klaar te zetten of te testen:
+// ?betaaltest=1 achter het CMS-adres zet het alleen in díe browser aan.
+window.__tibOnlineBetalen = false;
+(function () {
+  try {
+    const t = new URLSearchParams(window.location.search).get('betaaltest');
+    if (t === '1') sessionStorage.setItem('tib-betaaltest', '1');
+    if (t === '0') sessionStorage.removeItem('tib-betaaltest');
+  } catch (e) { /* privévenster */ }
+  // Zodra supabase er is de instelling ophalen.
+  let pogingen = 0;
+  (function haal() {
+    if (!window.supabase || !window.supabase.from) { if (pogingen++ < 50) setTimeout(haal, 200); return; }
+    Promise.resolve(window.supabase.from('pagina_teksten').select('tekst')
+      .eq('pagina', 'instellingen').eq('sleutel', 'online_betalen').maybeSingle())
+      .then(({ data }) => {
+        window.__tibOnlineBetalen = String((data && data.tekst) || '').trim().toLowerCase() === 'aan';
+      }).catch(() => {});
+  })();
+})();
+function tibBetalenAanCms() {
+  if (window.__tibOnlineBetalen) return true;
+  try { return sessionStorage.getItem('tib-betaaltest') === '1'; } catch (e) { return false; }
+}
 
 const TIB_BETAAL_VELDEN = [
   'betaald', 'prijs', 'servicekosten', 'max_personen', 'plekken', 'aanmelden_tot',
@@ -5135,7 +5158,7 @@ function BetaalDeelnemers({ activiteit }) {
 
       <HintCard icon="info" style={{ marginTop: 14 }}>
         De Excel heeft <strong>één regel per persoon</strong>, niet per aanmelding, met een kolom per eigen vraag — zo is in één oogopslag te tellen wie wat heeft geantwoord.
-        Zolang Mollie nog niet gekoppeld is, zet je de status hier met de hand; daarna gaat dat vanzelf.
+        Betalingen via de website komen hier vanzelf op <strong>Betaald</strong> te staan. Wie contant of anders betaalt, zet je hier met de hand.
       </HintCard>
     </>
   );
@@ -5375,7 +5398,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
           maar nergens op reageert, laat iemand eindeloos klikken. */}
       <fieldset disabled={!magBewerken} style={{ border: 0, padding: 0, margin: 0, minWidth: 0, opacity: magBewerken ? 1 : 0.55, pointerEvents: magBewerken ? 'auto' : 'none' }}>
 
-      {TIB_BETALEN_AAN && bestaat && fd.betaald && betaalKolommen !== false && (
+      {tibBetalenAanCms() && bestaat && fd.betaald && betaalKolommen !== false && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
           {[['gegevens', 'Gegevens'], ['deelnemers', 'Deelnemers'], ['checklist', 'Checklist']].map(([id, label]) => (
             <button title="Open dit tabblad" key={id} className="btn btn-sm" onClick={() => setTab(id)}
@@ -5386,10 +5409,10 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
         </div>
       )}
 
-      {TIB_BETALEN_AAN && tab === 'deelnemers' && <BetaalDeelnemers activiteit={fd} />}
-      {TIB_BETALEN_AAN && tab === 'checklist' && <BetaalChecklist activiteit={fd} />}
+      {tibBetalenAanCms() && tab === 'deelnemers' && <BetaalDeelnemers activiteit={fd} />}
+      {tibBetalenAanCms() && tab === 'checklist' && <BetaalChecklist activiteit={fd} />}
 
-      {(!TIB_BETALEN_AAN || tab === 'gegevens') && (
+      {(!tibBetalenAanCms() || tab === 'gegevens') && (
       <div className="form-grid">
         {/* Main */}
         <div>
@@ -5440,7 +5463,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
 
           <WanneerBlok fd={fd} up={up} kolommen={planKolommen} soort="activiteit" />
 
-          {TIB_BETALEN_AAN && (
+          {tibBetalenAanCms() && (
           <div className="form-section">
             <h3>Betalen</h3>
             <div className="sec-sub">Staat dit uit, dan werkt aanmelden zoals altijd: zonder bedrag en zonder betaalstap.</div>
@@ -5522,8 +5545,14 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
                   })}
                 </div>
 
+                {Number(fd.plekken) > 0 && String(fd.betaalmethodes || '').indexOf('banktransfer') >= 0 && (
+                  <HintCard variant="warn" icon="warn" style={{ marginTop: 10 }}>
+                    Er is een maximum aantal plekken, dus <strong>overboeking wordt op de website niet aangeboden</strong>:
+                    een overboeking houdt een plek 12 à 14 dagen vast zonder dat er betaald is.
+                  </HintCard>
+                )}
                 <HintCard icon="info" style={{ marginTop: 14 }}>
-                  De koppeling met Mollie zit er nog niet in. Tot die tijd zet je onder <strong>Deelnemers</strong> met de hand wie er betaald heeft.
+                  Deelnemers betalen op de website via Mollie; onder <strong>Deelnemers</strong> zie je vanzelf wie er betaald heeft.
                   {!bestaat && <> Sla de activiteit eerst op, dan verschijnen de tabbladen Deelnemers en Checklist.</>}
                 </HintCard>
               </>
@@ -8295,10 +8324,16 @@ function DonerenScreen() {
                   onChange={e => zet('boek.knoptekst', e.target.value)} />
               </Field>
               <HintCard icon="info">
-                <strong>Zo loopt een bestelling nu:</strong> de bezoeker vult het formulier op de boekpagina in,
-                de bestelling komt in dit CMS bij <strong>Bestellingen</strong> te staan, en daar neemt u contact
-                op over de betaling. Er gaat nog geen bevestigingsmail automatisch de deur uit en de
-                Mollie-betaling staat nog uit — dat is apart werk dat nog moet gebeuren.
+                {tibBetalenAanCms() ? (<>
+                  <strong>Zo loopt een bestelling:</strong> de bezoeker vult het formulier op de boekpagina in en
+                  betaalt meteen online via Mollie. De bestelling staat in dit CMS bij <strong>Bestellingen</strong>,
+                  met erbij of er betaald is. De koper krijgt na het betalen vanzelf een bevestiging per e-mail.
+                </>) : (<>
+                  <strong>Zo loopt een bestelling nu:</strong> de bezoeker vult het formulier op de boekpagina in,
+                  de bestelling komt in dit CMS bij <strong>Bestellingen</strong> te staan, en daar neemt u contact
+                  op over de betaling. Online betalen via Mollie staat klaar en gaat aan zodra het eigen
+                  Mollie-account van Thuis in de Buurt er is.
+                </>)}
               </HintCard>
             </div>
           </div>
@@ -11279,6 +11314,8 @@ function BestellingenScreen({ onBadgeRefresh }) {
       React.createElement('div', { style: { fontWeight: 600, fontSize: 13, marginBottom: 2, color: active ? '#fff' : 'var(--text)' } }, item.voornaam + ' ' + item.achternaam),
       React.createElement('div', { style: { fontSize: 11, color: active ? 'rgba(255,255,255,0.8)' : 'var(--muted)', marginBottom: 4 } },
         item.aantal + ' ex. — €' + Number(item.totaal_bedrag).toFixed(2)
+          // Online betaald via de website (03-12)
+          + (item.betaalstatus ? ' · online: ' + ((TIB_BETAALSTATUS[item.betaalstatus] || {}).label || item.betaalstatus) : '')
       ),
       active
         ? React.createElement('span', { style: { fontSize: 11, fontWeight: 600 } }, item.status)
@@ -11313,6 +11350,15 @@ function BestellingenScreen({ onBadgeRefresh }) {
       React.createElement(DetailField, { label: 'Adres', value: item.straat_huisnummer + ', ' + item.postcode + ' ' + item.plaatsnaam }),
       React.createElement(DetailField, { label: 'Aantal exemplaren', value: item.aantal }),
       React.createElement(DetailField, { label: 'Totaalbedrag', value: '€' + Number(item.totaal_bedrag).toFixed(2) }),
+      // Online betaling via Mollie (03-12). Bestellingen van vóór die tijd hebben dit niet.
+      item.betaalstatus && React.createElement('div', { style: { margin: '6px 0 14px' } },
+        React.createElement('div', { style: { fontSize: 12, color: 'var(--muted)', marginBottom: 4 } }, 'Online betaling'),
+        React.createElement(BetaalStatusBadge, { status: item.betaalstatus }),
+        item.betaald_op && React.createElement('span', { style: { fontSize: 12.5, color: 'var(--muted)', marginLeft: 8 } },
+          'op ' + new Date(item.betaald_op).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })),
+        item.kenmerk && React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 4 } }, 'Kenmerk ' + item.kenmerk),
+        item.mail_verstuurd_op && React.createElement('div', { style: { fontSize: 12.5, color: 'var(--muted)', marginTop: 2 } }, 'Bevestiging per e-mail verstuurd')
+      ),
       React.createElement(NotitieSectie, { type: 'boek_bestellingen', id: item.id })
     )
   });

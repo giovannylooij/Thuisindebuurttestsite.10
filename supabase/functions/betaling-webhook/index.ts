@@ -17,9 +17,14 @@
 //   supabase functions deploy betaling-webhook --no-verify-jwt --project-ref bxklumejqczcmhrpzstt
 //
 // Benodigde secrets: MOLLIE_API_KEY, SUPABASE_SERVICE_ROLE_KEY
+// Voor de bevestigingsmail ook MAIL_WACHTWOORD (zie _shared/mail.ts).
+//
+// Sinds 03-12 ook voor het boek: staat het betaal-id niet bij een aanmelding,
+// dan kijken we bij de boekbestellingen.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { mollieVerzoek, naarBetaalstatus } from '../_shared/mollie.ts'
+import { stuurBevestigingAlsNodig } from '../_shared/bevestiging.ts'
 
 /* Mollie probeert het opnieuw bij alles wat geen 2xx is. Dat is precies wat
    we willen als wij of Mollie even hapert, maar niet bij een bericht waar we
@@ -57,11 +62,24 @@ Deno.serve(async (req) => {
       ? (betaling.paidAt || new Date().toISOString())
       : null
 
-    const { data, error } = await db
+    let soort: 'aanmelding' | 'boek' = 'aanmelding'
+    // deno-lint-ignore no-explicit-any
+    let { data, error }: { data: any, error: any } = await db
       .from('aanmeldingen')
       .update(velden)
       .eq('mollie_id', mollieId)
       .select('id, kenmerk')
+
+    if (!error && (!data || data.length === 0)) {
+      soort = 'boek'
+      const boek = await db
+        .from('boek_bestellingen')
+        .update(velden)
+        .eq('mollie_id', mollieId)
+        .select('id, kenmerk')
+      data = boek.data
+      error = boek.error
+    }
 
     if (error) {
       console.error('webhook kon niet opslaan', error.message)
@@ -77,9 +95,21 @@ Deno.serve(async (req) => {
     }
 
     console.log('webhook verwerkt', JSON.stringify({
-      mollie: mollieId, mollieStatus: betaling.status, status,
-      aanmelding: data[0].id, kenmerk: data[0].kenmerk,
+      mollie: mollieId, mollieStatus: betaling.status, status, soort,
+      id: data[0].id, kenmerk: data[0].kenmerk,
     }))
+
+    // Boek: de bestelling zelf ook op "betaald" (alleen vanuit "nieuw"),
+    // zodat Margareth bij Bestellingen meteen ziet wat er verstuurd kan worden.
+    if (soort === 'boek' && status === 'betaald') {
+      await db.from('boek_bestellingen').update({ status: 'betaald' }).eq('id', data[0].id).eq('status', 'nieuw')
+    }
+
+    // Bevestigingsmail. Een fout hierin mag de webhook niet laten mislukken.
+    if (status === 'betaald') {
+      try { await stuurBevestigingAlsNodig(db, soort, data[0].id) }
+      catch (e) { console.error('bevestiging mislukt', String(e)) }
+    }
     return OK()
   } catch (e) {
     /* Mollie even niet bereikbaar of iets anders onverwachts: 500 terug,
