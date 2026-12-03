@@ -1156,7 +1156,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.289', datum: '03-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.290', datum: '03-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -1633,9 +1633,10 @@ function Sidebar({ active, onNav, onLogout, profile, userEmail, badges }) {
         </button>
       </div>
       <div
-        title={'Versie ' + CMS_VERSIE.nummer + ', bijgewerkt op ' + CMS_VERSIE.datum}
+        title={tibIsAssistent() ? 'Versie ' + CMS_VERSIE.nummer : 'Versie ' + CMS_VERSIE.nummer + ', bijgewerkt op ' + CMS_VERSIE.datum}
         style={{ fontSize: 10.5, color: 'oklch(0.72 0.02 85)', textAlign: 'center', padding: '2px 0 10px' }}>
-        Versie {CMS_VERSIE.nummer} · {CMS_VERSIE.datum}
+        {/* Assistent: alleen het versienummer, de datum zei niets (bevinding schoonvader, 03-12). */}
+        Versie {CMS_VERSIE.nummer}{tibIsAssistent() ? null : ' · ' + CMS_VERSIE.datum}
       </div>
     </aside>
   );
@@ -2369,7 +2370,8 @@ function Dashboard({ onNav, onPreview, badges }) {
         title={`Goedemorgen, ${(TIB_ROLLEN[window._tibProfile?.role] || TIB_ROLLEN.beheerder).toLowerCase()}`}
         sub="Welkom in het beheerpanel van Thuis in de Buurt. Hier beheert u de inhoud van de website."
         actions={<>
-          <a className="btn" href="https://www.thuisindebuurt.nl" target="_blank" rel="noopener noreferrer"><Icon name="eye" size={14} /> Bekijk site</a>
+          {/* Assistent: ook geen "Bekijk site" meer; "Open site" bovenin blijft (03-12). */}
+          {!tibIsAssistent() && <a className="btn" href="https://www.thuisindebuurt.nl" target="_blank" rel="noopener noreferrer"><Icon name="eye" size={14} /> Bekijk site</a>}
           {/* Assistent: geen "Snel toevoegen" meer, de twee knoppen hieronder
               zijn de ingangen (bevinding schoonvader, 03-12). */}
           {!tibIsAssistent() && <button title="Ga naar Bewonersinitiatieven om er een toe te voegen" className="btn btn-primary" onClick={() => onNav('clubjes')}><Icon name="plus" size={14} /> Snel toevoegen</button>}
@@ -2548,7 +2550,7 @@ function Dashboard({ onNav, onPreview, badges }) {
             <div className="card-pad" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>
               {tibIsAssistent() ? (<>
               <p style={{ margin: '0 0 8px' }}>Druk op <span className="kbd">⌘K</span> en typ een naam om meteen in uw eigen items te zoeken.</p>
-              <p style={{ margin: '0 0 8px' }}>Met de knop <strong>Bekijk site</strong> opent u de live website in een nieuw tabblad.</p>
+              <p style={{ margin: '0 0 8px' }}>Met <strong>Open site</strong> rechtsboven opent u de live website in een nieuw tabblad.</p>
               <p style={{ margin: 0 }}>Klaar met een item? Open het in <a className="card-link" href="#" onClick={() => onNav('mijn-items')} style={{ color: 'var(--accent-2)' }}>Mijn items</a> en draag het over aan Margareth.</p>
               </>) : (<>
               <p style={{ margin: '0 0 8px' }}>Druk op <span className="kbd">⌘K</span> om snel naar elk onderdeel te springen.</p>
