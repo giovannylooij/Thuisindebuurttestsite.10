@@ -597,6 +597,13 @@ a { color: inherit; text-decoration: none; }
 .foto-keuze { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: stretch; }
 .foto-keuze-vak { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--cream-2); }
 .foto-keuze-kop { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.notitie-knop { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid #f1e3b0; background: #fff4d6; color: #8a5a00; font-size: 11.5px; font-weight: 600; cursor: pointer; vertical-align: middle; }
+.notitie-knop:hover { background: #ffe9a8; }
+.notitie-kaart { background: #fffbea; border-color: #f1e3b0; }
+.wijk-lijst { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin-top: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); max-height: 220px; overflow-y: auto; }
+.wijk-optie { padding: 8px 12px; font-size: 13px; cursor: pointer; border-bottom: 1px solid var(--line); }
+.wijk-optie:last-child { border-bottom: 0; }
+.wijk-optie:hover, .wijk-optie.aan { background: var(--cream-2); }
 .foto-plak { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font-size: 12.5px; border-style: dashed !important; background: #fff; cursor: text; }
 .foto-keuze-of { align-self: center; font-size: 12px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.06em; }
 @media (max-width: 900px) {
@@ -1074,6 +1081,7 @@ const Icon = ({ name, size = 16, stroke = 1.6, style }) => {
     info: <><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></>,
     warn: <><path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></>,
     mail: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></>,
+    notitie: <><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8 11h8M8 15h6"/></>,
     phone: <><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.4 2.1L8 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.4 1.9.6 2.9.7a2 2 0 0 1 1.7 2z"/></>,
     globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></>,
     lock: <><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></>,
@@ -1156,7 +1164,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.290', datum: '03-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.291', datum: '03-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -2490,6 +2498,8 @@ function Dashboard({ onNav, onPreview, badges }) {
 
         {/* Right column */}
         <div>
+          {/* Interne notities van de redactie-assistenten (03-12). */}
+          {!tibIsAssistent() && <NotitiesKaart />}
           {(() => {
             // Een redactie-assistent ziet hier alleen zijn eigen concepten.
             const concepten = [
@@ -2567,6 +2577,214 @@ function Dashboard({ onNav, onPreview, badges }) {
 window.Dashboard = Dashboard;
 
 /* === AdresVeld — adresinvoer met PDOK-suggesties, vult lat/lng automatisch === */
+/* ── Interne notities (wens schoonvader/Giovanny, 03-12) ──
+   Een redactie-assistent schrijft onder het publicatieblok een notitie voor de
+   redactie; die komt nooit op de website. Margareth ziet in de lijst een
+   notitie-icoon en leest de notitie in een venster.
+   Ze staan in een eigen tabel (sql/interne-notities.sql) die alleen ingelogd
+   te lezen is: in een kolom van clubjes of activiteiten zou iedereen ze via
+   de openbare koppeling kunnen opvragen. Zolang die tabel er niet is, blijft
+   alles hieronder onzichtbaar. Een lege notitie telt als "geen notitie". */
+let _tibNotitiesBelofte = null;
+function tibNotitiesBestaan() {
+  if (!_tibNotitiesBelofte) {
+    _tibNotitiesBelofte = Promise.resolve(window.supabase.from('interne_notities').select('id').limit(1))
+      .then(({ error }) => !error).catch(() => false);
+  }
+  return _tibNotitiesBelofte;
+}
+function useNotitiesAan() {
+  const [aan, setAan] = React.useState(null);
+  React.useEffect(() => {
+    let levend = true;
+    tibNotitiesBestaan().then(v => { if (levend) setAan(v); });
+    return () => { levend = false; };
+  }, []);
+  return aan;
+}
+// Alle notities van één tabel, als { rij_id: rij }.
+function useNotities(tabel) {
+  const aan = useNotitiesAan();
+  const [lijst, setLijst] = React.useState({});
+  const laad = React.useCallback(() => {
+    if (aan !== true) return;
+    Promise.resolve(window.supabase.from('interne_notities').select('*').eq('tabel', tabel))
+      .then(({ data, error }) => {
+        if (error || !Array.isArray(data)) return;
+        const m = {};
+        data.forEach(r => { if (String(r.tekst || '').trim()) m[String(r.rij_id)] = r; });
+        setLijst(m);
+      });
+  }, [aan, tabel]);
+  React.useEffect(() => { laad(); }, [laad]);
+  return [lijst, laad];
+}
+async function tibNotitieLaden(tabel, rijId) {
+  if (rijId == null || !(await tibNotitiesBestaan())) return '';
+  const { data } = await window.supabase.from('interne_notities').select('*')
+    .eq('tabel', tabel).eq('rij_id', String(rijId)).maybeSingle();
+  return (data && data.tekst) || '';
+}
+async function tibNotitieBewaren(tabel, rijId, tekst) {
+  if (rijId == null || !(await tibNotitiesBestaan())) return false;
+  const { error } = await window.supabase.from('interne_notities').upsert({
+    tabel, rij_id: String(rijId), tekst: String(tekst || ''),
+    door_email: (window._tibGebruiker && window._tibGebruiker.email) || null,
+    bijgewerkt_op: new Date().toISOString(),
+  }, { onConflict: 'tabel,rij_id' });
+  if (error) { window.__showToast && window.__showToast('De interne notitie is niet bewaard: ' + error.message); return false; }
+  return true;
+}
+// Het invulvak, als eigen kaartje onder het publicatieblok.
+function NotitieKaart({ waarde, onChange, uit }) {
+  return (
+    <div className="side-card notitie-kaart">
+      <h4 style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="notitie" size={14} /> Interne notitie</h4>
+      <textarea rows={4} value={waarde || ''} disabled={uit}
+        onChange={e => onChange(e.target.value)}
+        placeholder="Bijv. een vraag of opmerking voor Margareth of de andere redacteuren"
+        style={{ width: '100%', boxSizing: 'border-box', fontSize: 13 }} />
+      <p style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '6px 0 0' }}>
+        Alleen te zien in het CMS, nooit op de website. Wordt bewaard met <strong>Opslaan</strong> of <strong>Publiceren</strong>.
+      </p>
+    </div>
+  );
+}
+// Het icoontje in een lijst; klikken opent de notitie in een venster.
+function NotitieKnop({ notitie, naam }) {
+  const [open, setOpen] = React.useState(false);
+  if (!notitie) return null;
+  return (<>
+    <button type="button" className="notitie-knop" title="Er is een interne notitie — klik om te lezen"
+      onClick={e => { e.stopPropagation(); setOpen(true); }}>
+      <Icon name="notitie" size={13} /> Notitie
+    </button>
+    {open && <NotitieVenster notitie={notitie} naam={naam} onSluiten={() => setOpen(false)} />}
+  </>);
+}
+function NotitieVenster({ notitie, naam, onSluiten }) {
+  React.useEffect(() => {
+    function toets(e) { if (e.key === 'Escape') onSluiten(); }
+    window.addEventListener('keydown', toets);
+    return () => window.removeEventListener('keydown', toets);
+  }, [onSluiten]);
+  const wanneer = notitie.bijgewerkt_op ? new Date(notitie.bijgewerkt_op).toLocaleString('nl-NL', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+  // Los op de pagina zetten, niet binnen een tabelrij of kaart.
+  const venster = (
+    <div onClick={e => { e.stopPropagation(); onSluiten(); }}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', display: 'grid', placeItems: 'center', zIndex: 1000 }}>
+      <div className="card card-pad" role="dialog" aria-label="Interne notitie" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '90%', cursor: 'default' }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+          <div style={{ width: 38, height: 38, borderRadius: 10, background: '#fff4d6', display: 'grid', placeItems: 'center', flexShrink: 0, color: '#8a5a00' }}>
+            <Icon name="notitie" size={18} />
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h3 style={{ margin: '2px 0 2px', fontFamily: 'var(--serif)', fontSize: 17 }}>Interne notitie</h3>
+            <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>
+              {naam}{notitie.door_email ? ' · ' + notitie.door_email : ''}{wanneer ? ' · ' + wanneer : ''}
+            </div>
+          </div>
+          <button className="icon-btn" title="Sluiten" onClick={onSluiten}><Icon name="close" size={15} /></button>
+        </div>
+        <div style={{ marginTop: 14, padding: '12px 14px', background: '#fffbea', border: '1px solid #f1e3b0', borderRadius: 8, fontSize: 14, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+          {notitie.tekst}
+        </div>
+      </div>
+    </div>
+  );
+  return (window.ReactDOM && ReactDOM.createPortal) ? ReactDOM.createPortal(venster, document.body) : venster;
+}
+
+// Op het dashboard van de redactie: de nieuwste notities, met het item erbij.
+function NotitiesKaart() {
+  const aan = useNotitiesAan();
+  const [rijen, setRijen] = React.useState([]);
+  const [open, setOpen] = React.useState(null);
+  React.useEffect(() => {
+    if (aan !== true) return;
+    Promise.resolve(window.supabase.from('interne_notities').select('*')
+      .order('bijgewerkt_op', { ascending: false }).limit(20))
+      .then(({ data, error }) => {
+        if (error || !Array.isArray(data)) return;
+        setRijen(data.filter(r => String(r.tekst || '').trim()).slice(0, 6));
+      });
+  }, [aan]);
+  if (aan !== true || !rijen.length) return null;
+  const naamVan = (r) => {
+    const l = DATA[r.tabel];
+    const rij = Array.isArray(l) ? l.find(x => String(x.id) === String(r.rij_id)) : null;
+    return (rij && (rij.naam || rij.titel)) || '(item ' + r.rij_id + ')';
+  };
+  return (
+    <div className="card notitie-kaart" style={{ marginBottom: 18 }}>
+      <div className="card-head">
+        <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="notitie" size={15} /> Interne notities</h3>
+        <span className="pill">{rijen.length}</span>
+      </div>
+      <div className="list">
+        {rijen.map(r => (
+          <div key={r.id} className="list-row" style={{ cursor: 'pointer' }} onClick={() => setOpen(r)}
+            title="Klik om de notitie te lezen">
+            <Icon name="notitie" size={14} style={{ color: '#8a5a00', flexShrink: 0 }} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{naamVan(r)}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-mute)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {(TIB_LOG_TABEL_LABEL[r.tabel] || r.tabel) + (r.door_email ? ' · ' + r.door_email : '')}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      {open && <NotitieVenster notitie={open} naam={naamVan(open)} onSluiten={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/* ── Wijk / gebied: vrij typen, met een lijst van wat er al eens is gebruikt ──
+   (wens Giovanny/schoonvader, 03-12). Typt iemand een nieuwe wijk, bijvoorbeeld
+   "Belgisch Park", dan staat die de volgende keer vanzelf in de lijst: de lijst
+   komt uit de wijken die bij bewonersinitiatieven en activiteiten staan. */
+function tibBekendeWijken() {
+  const gezien = {};
+  const uit = [];
+  [TIB_STANDAARD_WIJK]
+    .concat((DATA.clubjes || []).map(r => r && r.wijk))
+    .concat((DATA.activiteiten || []).map(r => r && r.wijk))
+    .forEach(w => {
+      const t = String(w || '').trim();
+      const k = t.toLowerCase();
+      if (t && !gezien[k]) { gezien[k] = true; uit.push(t); }
+    });
+  return uit.sort((a, b) => a.localeCompare(b, 'nl'));
+}
+function WijkVeld({ value, onChange }) {
+  const [open, setOpen] = React.useState(false);
+  const alle = React.useMemo(tibBekendeWijken, [open]);
+  const t = String(value || '').trim().toLowerCase();
+  // Staat er precies een bekende wijk, dan de hele lijst; anders wat erop lijkt.
+  const exact = alle.some(w => w.toLowerCase() === t);
+  const lijst = (!t || exact) ? alle : alle.filter(w => w.toLowerCase().indexOf(t) >= 0);
+  return (
+    <div style={{ position: 'relative' }}>
+      <input type="text" value={value || ''} placeholder={TIB_STANDAARD_WIJK} autoComplete="off"
+        onChange={e => { onChange(e.target.value); setOpen(true); }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onKeyDown={e => { if (e.key === 'Escape' || e.key === 'Enter') setOpen(false); }} />
+      {open && lijst.length > 0 && (
+        <div className="wijk-lijst">
+          {lijst.map(w => (
+            <div key={w} className={'wijk-optie' + (w.toLowerCase() === t ? ' aan' : '')}
+              onMouseDown={e => { e.preventDefault(); onChange(w); setOpen(false); }}>
+              {w}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Website-veld met een knopje dat de site in een nieuw venster opent ──
    (bevinding schoonvader, 03-12). Bewonersinitiatieven en activiteiten
    hebben pas een kolom "website" na sql/website-bij-initiatieven-en-activiteiten.sql;
@@ -3139,6 +3357,7 @@ function useVolgordeKolom(tabel) {
 /* === screens/clubjes.jsx === */
 // Clubjes screen — list + edit detail
 function ClubjesList({ onNav, onEdit, profile }) {
+  const [notities] = useNotities('clubjes'); // interne notities (03-12)
   const [filter, setFilter] = React.useState('Alle');
   const [search, setSearch] = React.useState('');
   const [, forceUpdate] = React.useReducer(x => x + 1, 0);
@@ -3239,6 +3458,7 @@ function ClubjesList({ onNav, onEdit, profile }) {
                       <div className="strong">
                         {c.naam}
                         <EigenaarLabel rij={c} />
+                        <NotitieKnop notitie={notities[String(c.id)]} naam={c.naam} />
                       </div>
                       <div className="sub">{c.omschrijving}</div>
                     </div>
@@ -3622,6 +3842,14 @@ function ClubjeEdit({ id, onBack }) {
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
   const websiteKolom = useWebsiteKolom('clubjes');
   const item = id != null ? (DATA.clubjes.find(c => c.id === id) || null) : null;
+  // Interne notitie (03-12)
+  const notitiesAan = useNotitiesAan();
+  const [notitie, setNotitie] = React.useState('');
+  const notitieOud = React.useRef('');
+  React.useEffect(() => {
+    if (notitiesAan !== true || !item) return;
+    tibNotitieLaden('clubjes', item.id).then(t => { notitieOud.current = t; setNotitie(t); });
+  }, [notitiesAan]);
   // Van wie is dit item? Alleen de eigenaar mag het aanpassen.
   const magBewerken = tibMagBewerken(item);
   // Alleen de assistent die dit zelf heeft aangemaakt, kan het overdragen.
@@ -3672,6 +3900,7 @@ function ClubjeEdit({ id, onBack }) {
     const lijst = DATA.clubjes;
     setBezig(true);
     let gelukt = false;
+    let rijId = toSave.id;
     if (bestaat) {
       gelukt = await window.__supabaseUpsert('clubjes', toSave);
       if (gelukt) {
@@ -3687,7 +3916,12 @@ function ClubjeEdit({ id, onBack }) {
         const nieuw = { ...toSave, ...created };
         lijst.push(nieuw);
         setFd(nieuw);
+        rijId = nieuw.id;
       }
+    }
+    // Interne notitie meebewaren als die is veranderd (03-12).
+    if (gelukt && notitiesAan === true && notitie !== notitieOud.current) {
+      if (await tibNotitieBewaren('clubjes', rijId, notitie)) notitieOud.current = notitie;
     }
     setBezig(false);
     if (gelukt) window.__syncToSite && window.__syncToSite();
@@ -3740,8 +3974,8 @@ function ClubjeEdit({ id, onBack }) {
               <Field label="Categorie" uitleg="Kies de categorie uit de lijst. De categorie bepaalt het label bij dit item op de website en de kleur van het bolletje bij de categorieknoppen en op de kaart. Staat de categorie die je zoekt er niet bij? Nieuwe maak je aan bij Categorieën in het menu.">
                 <CategorieSelect value={fd.categorie} onChange={v => up('categorie', v)} />
               </Field>
-              <Field label="Wijk / gebied" hint={'Staat standaard op ' + TIB_STANDAARD_WIJK + '. Aanpassen mag, bijvoorbeeld Belgisch Park of Renbaankwartier.'}>
-                <input type="text" value={fd.wijk || ''} onChange={e => up('wijk', e.target.value)} placeholder={TIB_STANDAARD_WIJK} />
+              <Field label="Wijk / gebied" hint="Kies uit de lijst of typ een nieuwe; een nieuwe wijk staat de volgende keer ook in de lijst.">
+                <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
               </Field>
             </div>
             <Field label="Korte omschrijving" hint="1 zin, gebruikt op kaarten en in zoekresultaten." kopieer={fd.omschrijving}>
@@ -3882,6 +4116,10 @@ function ClubjeEdit({ id, onBack }) {
               verwijderTitel="Verwijder dit bewonersinitiatief definitief" />
           </div>
 
+          {notitiesAan === true && (
+            <NotitieKaart waarde={notitie} onChange={setNotitie} uit={!magBewerken} />
+          )}
+
           <div className="side-card" style={{ background: 'var(--cream-2)' }}>
             <h4>Hulp nodig?</h4>
             <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', margin: 0 }}>
@@ -3939,6 +4177,9 @@ function NieuwItemScherm({ onNav }) {
   const [fd, setFd] = React.useState(tibLegeInvoer);
   const up = (k, v) => setFd(prev => ({ ...prev, [k]: v }));
   const [bezig, setBezig] = React.useState(false);
+  // Interne notitie (03-12): gaat mee naar elk item dat wordt aangemaakt.
+  const notitiesAan = useNotitiesAan();
+  const [notitie, setNotitie] = React.useState('');
   const [uitslag, setUitslag] = React.useState(null);
   const [planKolommen, setPlanKolommen] = React.useState(null);
   React.useEffect(() => {
@@ -4050,6 +4291,7 @@ function NieuwItemScherm({ onNav }) {
       if (gemaakt) {
         // De bewerkschermen zoeken hun item in DATA; zet het er meteen in.
         if (soort.id !== 'voorzieningen' && Array.isArray(DATA[soort.id])) DATA[soort.id].push({ ...rij, ...gemaakt });
+        if (notitiesAan === true && String(notitie).trim()) await tibNotitieBewaren(soort.id, gemaakt.id, notitie);
         resultaten.push({ soort, gelukt: true });
       } else {
         resultaten.push({ soort, gelukt: false });
@@ -4080,7 +4322,8 @@ function NieuwItemScherm({ onNav }) {
       <div className="form-grid">
         <div>
           <div className="form-section">
-            <h3>Wat is het?</h3>
+            {/* Was "Wat is het?" (bevinding schoonvader, 03-12). */}
+            <h3>In welk tabblad moet het getoond worden?</h3>
             <div className="sec-sub">Elk vinkje wordt een eigen item op de site in de juiste rubriek. Het item is in te voeren in één totaalscherm.<br />Na opslaan zijn de items in de rubrieken separaat aan te passen.</div>
             <div className="soort-keuze">
               {TIB_SOORTEN.map(x => (
@@ -4103,7 +4346,7 @@ function NieuwItemScherm({ onNav }) {
           </div>
 
           {gekozen.length === 0 ? (
-            <HintCard icon="info">Kies hierboven wat u wilt toevoegen. Daarna verschijnen de velden die erbij horen.</HintCard>
+            <HintCard icon="info">Kies hierboven in welk tabblad het moet komen. Daarna verschijnen de velden die erbij horen.</HintCard>
           ) : (<>
           <div className="form-section">
             <h3>Basisgegevens</h3>
@@ -4115,8 +4358,8 @@ function NieuwItemScherm({ onNav }) {
                 <Field label="Categorie" uitleg="Kies de categorie uit de lijst. Die bepaalt het label en de kleur op de website bij bewonersinitiatieven en activiteiten.">
                   <CategorieSelect value={fd.categorie} onChange={v => up('categorie', v)} />
                 </Field>
-                <Field label="Wijk / gebied" hint={'Staat standaard op ' + TIB_STANDAARD_WIJK + '.'}>
-                  <input type="text" value={fd.wijk} onChange={e => up('wijk', e.target.value)} placeholder={TIB_STANDAARD_WIJK} />
+                <Field label="Wijk / gebied" hint="Kies uit de lijst of typ een nieuwe; een nieuwe wijk staat de volgende keer ook in de lijst.">
+                  <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
                 </Field>
               </div>
             )}
@@ -4322,6 +4565,7 @@ function NieuwItemScherm({ onNav }) {
               alles wat aangevinkt is.
             </p>
           </div>
+          {notitiesAan === true && <NotitieKaart waarde={notitie} onChange={setNotitie} />}
           <div className="side-card" style={{ background: 'var(--cream-2)' }}>
             <h4>Hulp nodig?</h4>
             <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', margin: 0 }}>
@@ -5007,6 +5251,14 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
   const websiteKolom = useWebsiteKolom('activiteiten');
   const item = itemProp && itemProp.id != null ? itemProp : null;
+  // Interne notitie (03-12)
+  const notitiesAan = useNotitiesAan();
+  const [notitie, setNotitie] = React.useState('');
+  const notitieOud = React.useRef('');
+  React.useEffect(() => {
+    if (notitiesAan !== true || !item) return;
+    tibNotitieLaden('activiteiten', item.id).then(t => { notitieOud.current = t; setNotitie(t); });
+  }, [notitiesAan]);
   const leeg = {
     naam: '', categorie: 'Ontmoeting/Sociaal', wijk: TIB_STANDAARD_WIJK,
     omschrijving: '', uitgebreide_omschrijving: '',
@@ -5065,6 +5317,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     const lijst = DATA.activiteiten;
     setBezig(true);
     let gelukt = false;
+    let rijId = toSave.id;
     if (bestaat) {
       gelukt = await window.__supabaseUpsert('activiteiten', toSave);
       if (gelukt) {
@@ -5080,7 +5333,12 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
         const nieuw = { ...toSave, ...created };
         lijst.push(nieuw);
         setFd(nieuw);
+        rijId = nieuw.id;
       }
+    }
+    // Interne notitie meebewaren als die is veranderd (03-12).
+    if (gelukt && notitiesAan === true && notitie !== notitieOud.current) {
+      if (await tibNotitieBewaren('activiteiten', rijId, notitie)) notitieOud.current = notitie;
     }
     setBezig(false);
     if (gelukt) window.__syncToSite && window.__syncToSite();
@@ -5145,8 +5403,8 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
               <Field label="Categorie" uitleg="Kies de categorie uit de lijst. De categorie bepaalt het label bij dit item op de website en de kleur van het bolletje bij de categorieknoppen en op de kaart. Staat de categorie die je zoekt er niet bij? Nieuwe maak je aan bij Categorieën in het menu.">
                 <CategorieSelect value={fd.categorie} onChange={v => up('categorie', v)} />
               </Field>
-              <Field label="Wijk / gebied" hint={'Staat standaard op ' + TIB_STANDAARD_WIJK + '. Aanpassen mag, bijvoorbeeld Belgisch Park of Renbaankwartier.'}>
-                <input type="text" value={fd.wijk || ''} onChange={e => up('wijk', e.target.value)} placeholder={TIB_STANDAARD_WIJK} />
+              <Field label="Wijk / gebied" hint="Kies uit de lijst of typ een nieuwe; een nieuwe wijk staat de volgende keer ook in de lijst.">
+                <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
               </Field>
             </div>
             <Field label="Korte omschrijving" hint="1 zin, gebruikt op kaarten en in zoekresultaten." kopieer={fd.omschrijving}>
@@ -5383,6 +5641,10 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
               verwijderTitel="Verwijder deze activiteit definitief" />
           </div>
 
+          {notitiesAan === true && (
+            <NotitieKaart waarde={notitie} onChange={setNotitie} uit={!magBewerken} />
+          )}
+
           <div className="side-card" style={{ background: 'var(--cream-2)' }}>
             <h4>Hulp nodig?</h4>
             <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', margin: 0 }}>
@@ -5400,10 +5662,13 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
 }
 
 function ActiviteitenScreen() {
+  const [notities, herlaadNotities] = useNotities('activiteiten'); // interne notities (03-12)
   const [tab, setTab] = React.useState('alle');
   const [search, setSearch] = React.useState('');
   const [filter, setFilter] = React.useState('Alle');
   const [editing, setEditing] = React.useState(null);
+  // Terug uit het bewerkscherm: notities opnieuw ophalen, er kan er een bij zijn.
+  React.useEffect(() => { if (editing == null) herlaadNotities(); }, [editing]);
   // Bekijken vanuit het logboek opent meteen deze activiteit.
   useOpenWens('activiteiten', DATA.activiteiten, rij => setEditing(rij.id));
   const [, forceUpdate] = React.useReducer(x => x + 1, 0);
@@ -5506,7 +5771,7 @@ function ActiviteitenScreen() {
                   <div className="activity-icon-badge" title={a.icoon_label || a.naam}>
                     {a.icoon_url && <img src={a.icoon_url} alt="" style={{ width: 22, height: 22, objectFit: 'contain' }} />}
                   </div>
-                  <div className="strong">{a.naam}<EigenaarLabel rij={a} /></div>
+                  <div className="strong">{a.naam}<EigenaarLabel rij={a} /><NotitieKnop notitie={notities[String(a.id)]} naam={a.naam} /></div>
                 </div></td>
                 <td>{a.categorie}</td>
                 <td>{a.wanneer || tibWanneerTekst(a)}</td>
@@ -6872,8 +7137,9 @@ function PartnerEdit({ item, onBack }) {
         </div>
         <div>
           <div className="side-card">
-            <h4>Zichtbaarheid</h4>
-            <Toggle on={fd.actief !== false} label="Zichtbaar op website" sub="Toon partner op de partnerspagina en op de homepagina" onChange={v => up('actief', v)} />
+            {/* Eén begrip in het hele CMS: Gepubliceerd of Concept (03-12). */}
+            <h4>Publicatie</h4>
+            <Toggle on={fd.actief !== false} label="Gepubliceerd" sub="Aan: staat op de partnerspagina en de homepagina. Uit: concept, alleen in het CMS." onChange={v => up('actief', v)} />
           </div>
 
           <div className="side-card">
@@ -7155,8 +7421,9 @@ function VoorzieningEdit({ item, onBack, onOpgeslagen }) {
         </div>
         <div className="form-zijkolom">
           <div className="side-card">
-            <h4>Zichtbaarheid</h4>
-            <Toggle on={fd.zichtbaar !== false} label="Zichtbaar op website" sub="Toon op de pagina Voorzieningen en op de Buurtatlas" onChange={v => up('zichtbaar', v)} />
+            {/* Eén begrip in het hele CMS: Gepubliceerd of Concept (03-12). */}
+            <h4>Publicatie</h4>
+            <Toggle on={fd.zichtbaar !== false} label="Gepubliceerd" sub="Aan: staat op de pagina Voorzieningen en op de Buurtatlas. Uit: concept, alleen in het CMS." onChange={v => up('zichtbaar', v)} />
             <div className="divider"></div>
             <ItemActiesBoven magBewerken={magBewerken} onOpslaan={opslaan} bezig={bezig}
               opslaanTitel="Bewaar deze voorziening"
@@ -7309,7 +7576,7 @@ function VoorzieningenScreen() {
                       <td>{v.lat != null && v.lng != null
                         ? <Icon name="check" size={14} style={{ color: 'var(--accent-2)' }} />
                         : <span style={{ color: 'var(--ink-soft)' }}>geen locatie</span>}</td>
-                      <td><Pill variant={v.zichtbaar !== false ? 'published' : 'draft'}>{v.zichtbaar !== false ? 'Zichtbaar' : 'Verborgen'}</Pill></td>
+                      <td><Pill variant={v.zichtbaar !== false ? 'published' : 'draft'}>{v.zichtbaar !== false ? 'Gepubliceerd' : 'Concept'}</Pill></td>
                       <td onClick={e => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>
                         {tibMagBewerken(v) ? (
                           <>
@@ -7397,7 +7664,7 @@ function PartnersScreen() {
 
       <div className="table-wrap">
         <table className="table">
-          <thead><tr><th style={{width:52}}></th><th>Partner</th><th>Contactpersoon</th><th>E-mail</th><th>Zichtbaar</th><th></th></tr></thead>
+          <thead><tr><th style={{width:52}}></th><th>Partner</th><th>Contactpersoon</th><th>E-mail</th><th>Status</th><th></th></tr></thead>
           <tbody>
             {rows.map((p, index) => (
               <tr key={p.id} onClick={() => setEditing(p.id)} {...sleep.rijProps(index)}>
@@ -7408,7 +7675,7 @@ function PartnersScreen() {
                 </div></td>
                 <td>{p.contact}</td>
                 <td>{p.email}</td>
-                <td><Pill variant={p.actief !== false ? 'published' : 'draft'}>{p.actief !== false ? 'Zichtbaar' : 'Verborgen'}</Pill></td>
+                <td><Pill variant={p.actief !== false ? 'published' : 'draft'}>{p.actief !== false ? 'Gepubliceerd' : 'Concept'}</Pill></td>
                 <td onClick={e => e.stopPropagation()} style={{ whiteSpace: 'nowrap' }}>
                   <button className="icon-btn" title="Bewerken" onClick={() => setEditing(p.id)}><Icon name="edit" size={15} /></button>
                   <button className="icon-btn btn-danger" title="Verwijderen" onClick={() => handleDelete(p.id, p.naam)}><Icon name="trash" size={15} /></button>
@@ -7549,8 +7816,9 @@ function NetwerkEdit({ item, onBack, onOpgeslagen }) {
         </div>
         <div>
           <div className="side-card">
-            <h4>Zichtbaarheid</h4>
-            <Toggle on={fd.actief !== false} label="Zichtbaar op website" sub="Toon dit netwerk op de Netwerken-pagina" onChange={v => up('actief', v)} />
+            {/* Eén begrip in het hele CMS: Gepubliceerd of Concept (03-12). */}
+            <h4>Publicatie</h4>
+            <Toggle on={fd.actief !== false} label="Gepubliceerd" sub="Aan: staat op de pagina Netwerken. Uit: concept, alleen in het CMS." onChange={v => up('actief', v)} />
           </div>
           <div className="side-card" style={{ fontSize: 13, color: 'var(--ink-soft)' }}>
             <h4>Info</h4>
@@ -7616,7 +7884,7 @@ function NetwerkenScreen() {
                 <div style={{ fontSize: 12.5, color: 'var(--ink-soft)', marginTop: 2 }}>Doelgroep: {n.doelgroep || '—'}</div>
                 <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>Bereik: {n.locatie || '—'}</div>
                 <div style={{ marginTop: 6 }}>
-                  <Pill variant={n.actief !== false ? 'published' : 'draft'}>{n.actief !== false ? 'Zichtbaar' : 'Verborgen'}</Pill>
+                  <Pill variant={n.actief !== false ? 'published' : 'draft'}>{n.actief !== false ? 'Gepubliceerd' : 'Concept'}</Pill>
                 </div>
                 <div style={{ marginTop: 12, display: 'flex', gap: 6 }}>
                   <button title={tibMagBewerken(n) ? 'Pas dit netwerk aan' : 'Bekijk dit netwerk; aanpassen kan alleen de maker'}
@@ -11772,7 +12040,7 @@ function __mapPartnersToDb(item) {
     adres:        item.adres,
     lat:          __getalOfNull(item.lat),
     lng:          __getalOfNull(item.lng),
-    // De kolom heet `actief`; in het scherm heet hij "Zichtbaar op website".
+    // De kolom heet `actief`; in het scherm heet hij "Gepubliceerd" (was "Zichtbaar op website", 03-12).
     actief:       item.actief !== false,
   };
   // Kolommen uit sql/blok3_partners.sql. Is dat nog niet gedraaid, dan laat
@@ -11862,8 +12130,8 @@ const TIB_LOG_VELD_LABEL = {
   status: 'Status', leden: 'Leden', uitgelicht: 'Uitgelicht',
   lat: 'Breedtegraad', lng: 'Lengtegraad',
   foto_url: 'Foto', logo_url: 'Logo', icoon_url: 'Icoon', icoon_label: 'Icoon',
-  contact_zichtbaar: 'Contactgegevens zichtbaar', actief: 'Zichtbaar op website',
-  zichtbaar: 'Zichtbaar', herhalend: 'Herhalend',
+  contact_zichtbaar: 'Contactgegevens zichtbaar', actief: 'Gepubliceerd',
+  zichtbaar: 'Gepubliceerd', herhalend: 'Herhalend',
   startdatum: 'Startdatum', frequentie: 'Frequentie', maand_weken: 'Welke weken',
   tot_datum: 'Tot en met', begintijd: 'Begintijd', eindtijd: 'Eindtijd',
   openingstijden: 'Openingstijden', soort: 'Soort', doelgroep: 'Doelgroep',
