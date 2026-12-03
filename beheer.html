@@ -597,6 +597,7 @@ a { color: inherit; text-decoration: none; }
 .foto-keuze { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: stretch; }
 .foto-keuze-vak { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: var(--cream-2); }
 .foto-keuze-kop { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.foto-plak { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font-size: 12.5px; border-style: dashed !important; background: #fff; cursor: text; }
 .foto-keuze-of { align-self: center; font-size: 12px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.06em; }
 @media (max-width: 900px) {
   .foto-keuze { grid-template-columns: 1fr; }
@@ -1155,7 +1156,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.287', datum: '20-11-2026' };
+const CMS_VERSIE = { nummer: '1.0.289', datum: '03-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -2100,6 +2101,28 @@ function FotoVeld({ waarde, onChange, alt, onAlt, map, naam }) {
     const bestand = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!bestand) return;
+    uploadBestand(bestand);
+  }
+
+  // Plakken (⌘V / Ctrl+V): een gekopieerde foto gaat net zo de opslag in als
+  // een gekozen bestand. Geplakte afbeeldingen heten meestal "image.png".
+  // (bevinding schoonvader, 03-12)
+  function plak(e) {
+    const items = (e.clipboardData && e.clipboardData.items) || [];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind === 'file' && /^image\/(png|jpe?g|webp|gif)$/i.test(items[i].type)) {
+        const f = items[i].getAsFile();
+        if (!f) continue;
+        e.preventDefault();
+        const ext = (items[i].type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        uploadBestand(new File([f], 'geplakt.' + ext, { type: items[i].type }));
+        return;
+      }
+    }
+  }
+
+  async function uploadBestand(bestand) {
+    if (bezig) return;
     if (!/\.(png|jpe?g|webp|gif)$/i.test(bestand.name)) { melding('Alleen png, jpg, webp of gif.'); return; }
     if (bestand.size > 3 * 1024 * 1024) { melding('De foto is groter dan 3 MB — kies een kleinere.'); return; }
     setBezig(true);
@@ -2117,7 +2140,7 @@ function FotoVeld({ waarde, onChange, alt, onAlt, map, naam }) {
   }
 
   return (
-    <div>
+    <div onPaste={plak}>
       {waarde ? (
         <div style={{ marginBottom: 14 }}>
           <img src={waarde} alt={alt || naam || 'foto'}
@@ -2151,6 +2174,10 @@ function FotoVeld({ waarde, onChange, alt, onAlt, map, naam }) {
             <Icon name="upload" size={13} /> {bezig ? 'Bezig met uploaden…' : 'Bestand kiezen'}
             <input type="file" accept=".png,.jpg,.jpeg,.webp,.gif" style={{ display: 'none' }} onChange={upload} />
           </label>
+          <input type="text" className="foto-plak" value="" onChange={() => {}}
+            aria-label="Plak hier een gekopieerde foto"
+            placeholder="…of klik hier en plak een foto (⌘V)"
+            title="Kopieer een foto (bijv. rechtermuisknop › Afbeelding kopiëren) en plak hem hier" />
         </div>
 
         <div className="foto-keuze-of">of</div>
@@ -2343,7 +2370,9 @@ function Dashboard({ onNav, onPreview, badges }) {
         sub="Welkom in het beheerpanel van Thuis in de Buurt. Hier beheert u de inhoud van de website."
         actions={<>
           <a className="btn" href="https://www.thuisindebuurt.nl" target="_blank" rel="noopener noreferrer"><Icon name="eye" size={14} /> Bekijk site</a>
-          <button title="Ga naar Bewonersinitiatieven om er een toe te voegen" className="btn btn-primary" onClick={() => onNav(tibIsAssistent() ? 'nieuw-item' : 'clubjes')}><Icon name="plus" size={14} /> Snel toevoegen</button>
+          {/* Assistent: geen "Snel toevoegen" meer, de twee knoppen hieronder
+              zijn de ingangen (bevinding schoonvader, 03-12). */}
+          {!tibIsAssistent() && <button title="Ga naar Bewonersinitiatieven om er een toe te voegen" className="btn btn-primary" onClick={() => onNav('clubjes')}><Icon name="plus" size={14} /> Snel toevoegen</button>}
         </>}
       />
 
@@ -2383,7 +2412,7 @@ function Dashboard({ onNav, onPreview, badges }) {
       </div>
 
       {/* Tiles */}
-      <div className="grid grid-4" style={{ marginBottom: 24 }}>
+      <div className={"grid " + (tibIsAssistent() ? "grid-3" : "grid-4")} style={{ marginBottom: 24 }}>
         <div className="tile">
           <div className="tile-label">Gepubliceerde bewonersinitiatieven</div>
           <div className="tile-value">9</div>
@@ -2399,11 +2428,12 @@ function Dashboard({ onNav, onPreview, badges }) {
           <div className="tile-value">5</div>
           <div className="tile-delta flat">Komende 8 weken</div>
         </div>
-        <div className="tile">
+        {/* "Laatste update / CMS geopend" zei niets; weg voor de assistent (03-12). */}
+        {!tibIsAssistent() && <div className="tile">
           <div className="tile-label">Laatste update</div>
           <div className="tile-value" style={{ fontSize: 20, marginTop: 4 }}>{new Date().toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' })}</div>
           <div className="tile-delta flat">CMS geopend</div>
-        </div>
+        </div>}
       </div>
 
       <div className="grid grid-12">
@@ -2492,7 +2522,8 @@ function Dashboard({ onNav, onPreview, badges }) {
             );
           })()}
 
-          <div className="card" style={{ marginBottom: 18 }}>
+          {/* Dubbel met "Bekijk site" bovenaan; weg voor de assistent (03-12). */}
+          {!tibIsAssistent() && <div className="card" style={{ marginBottom: 18 }}>
             <div className="card-head">
               <h3 className="card-title">Website</h3>
             </div>
@@ -2508,7 +2539,7 @@ function Dashboard({ onNav, onPreview, badges }) {
                 <Icon name="external" size={13} /> Bekijk website
               </a>
             </div>
-          </div>
+          </div>}
 
           <div className="card">
             <div className="card-head">
@@ -2534,12 +2565,69 @@ function Dashboard({ onNav, onPreview, badges }) {
 window.Dashboard = Dashboard;
 
 /* === AdresVeld — adresinvoer met PDOK-suggesties, vult lat/lng automatisch === */
-function AdresVeld({ value, onChange, onLocatieGevonden }) {
+/* ── Website-veld met een knopje dat de site in een nieuw venster opent ──
+   (bevinding schoonvader, 03-12). Bewonersinitiatieven en activiteiten
+   hebben pas een kolom "website" na sql/website-bij-initiatieven-en-activiteiten.sql;
+   tot dan blijft het veld daar weg en gaat er niets mee bij het opslaan. */
+function tibWebsiteHref(w) {
+  const t = String(w || '').trim();
+  if (!t) return '';
+  return /^https?:\/\//i.test(t) ? t : 'https://' + t;
+}
+const _tibWebsiteKolom = {};
+function tibHeeftWebsiteKolom(tabel) {
+  if (!_tibWebsiteKolom[tabel]) {
+    _tibWebsiteKolom[tabel] = Promise.resolve(window.supabase.from(tabel).select('website').limit(1))
+      .then(({ error }) => !error).catch(() => false);
+  }
+  return _tibWebsiteKolom[tabel];
+}
+function useWebsiteKolom(tabel) {
+  const [ok, setOk] = React.useState(null);
+  React.useEffect(() => {
+    let levend = true;
+    tibHeeftWebsiteKolom(tabel).then(v => { if (levend) setOk(v); });
+    return () => { levend = false; };
+  }, [tabel]);
+  return ok;
+}
+function WebsiteVeld({ value, onChange, placeholder }) {
+  const href = tibWebsiteHref(value);
+  return (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+      <input type="text" style={{ flex: 1, minWidth: 0 }} value={value || ''}
+        onChange={e => onChange(e.target.value)} placeholder={placeholder || 'bijv. www.voorbeeld.nl'} />
+      {href ? (
+        <a className="btn btn-sm" href={href} target="_blank" rel="noopener noreferrer"
+          title="Open deze website in een nieuw venster" aria-label="Open deze website in een nieuw venster"
+          style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}>
+          <Icon name="external" size={13} />
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+/* Wie een adres typt of plakt en geen suggestie aanklikt, kreeg vroeger geen
+   pin en geen melding (bevinding schoonvader, 03-12). Nu zoekt het veld het
+   adres zelf op zodra je het veld verlaat of op Enter drukt, en zegt het
+   eronder wat er gevonden is. "heeftLocatie" vertelt of er al een pin staat. */
+function AdresVeld({ value, onChange, onLocatieGevonden, heeftLocatie }) {
   const [suggesties, setSuggesties] = React.useState([]);
   const [open, setOpen] = React.useState(false);
   const [laden, setLaden] = React.useState(false);
+  const [status, setStatus] = React.useState(null); // { soort: 'ok'|'fout', tekst }
   const timerRef = React.useRef(null);
   const boxRef = React.useRef(null);
+  const invoerRef = React.useRef(null);
+  // Het adres waarvoor de pin het laatst is gezet; dan hoeft er niets opnieuw.
+  const gezetVoor = React.useRef(heeftLocatie ? (value || '') : null);
+  // Wordt er net een suggestie aangeklikt, dan niet ook nog zelf opzoeken.
+  const kiestSuggestie = React.useRef(false);
+  // Verandert het adres van buitenaf (pin gesleept), dan klopt "Gevonden: …" niet meer.
+  React.useEffect(() => {
+    if (status && status.soort === 'ok' && value !== gezetVoor.current) setStatus(null);
+  }, [value]);
 
   React.useEffect(() => {
     function onDocClick(e) {
@@ -2554,29 +2642,65 @@ function AdresVeld({ value, onChange, onLocatieGevonden }) {
     if (!q || q.trim().length < 3) { setSuggesties([]); setOpen(false); return; }
     timerRef.current = setTimeout(() => {
       setLaden(true);
-      fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest?fq=type:adres&rows=6&q=' + encodeURIComponent(q))
+      fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/suggest?fq=type:adres&rows=6&lat=52.103&lon=4.282&q=' + encodeURIComponent(q))
         .then(r => r.json())
         .then(data => {
           setSuggesties((data && data.response && data.response.docs) || []);
-          setOpen(true);
+          // Alleen openklappen als iemand nog in het veld zit.
+          if (document.activeElement === invoerRef.current) setOpen(true);
         })
         .catch(() => setSuggesties([]))
         .finally(() => setLaden(false));
     }, 300);
   }
 
+  function zetGevonden(gevonden) {
+    const match = gevonden && gevonden.centroide_ll && /POINT\(([-0-9.]+) ([-0-9.]+)\)/.exec(gevonden.centroide_ll);
+    if (!match) return false;
+    gezetVoor.current = gevonden.weergavenaam;
+    onChange(gevonden.weergavenaam);
+    onLocatieGevonden(parseFloat(match[2]), parseFloat(match[1]));
+    setStatus({ soort: 'ok', tekst: 'Gevonden: ' + gevonden.weergavenaam + '. De pin staat op de kaart.' });
+    return true;
+  }
+
   function kiesSuggestie(doc) {
     setOpen(false);
+    clearTimeout(timerRef.current);
+    kiestSuggestie.current = true;
     fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/lookup?id=' + encodeURIComponent(doc.id))
       .then(r => r.json())
+      .then(data => { zetGevonden(data && data.response && data.response.docs && data.response.docs[0]); })
+      .catch(() => {})
+      .finally(() => { kiestSuggestie.current = false; });
+  }
+
+  // Zelf opzoeken: het beste resultaat voor wat er in het veld staat.
+  function zoekZelf() {
+    const q = String(value || '').trim();
+    if (q.length < 5 || kiestSuggestie.current) return;
+    if (heeftLocatie && gezetVoor.current === value) return;
+    clearTimeout(timerRef.current);
+    setOpen(false);
+    setLaden(true);
+    // lat/lon: adressen in de buurt van de wijk gaan voor.
+    fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?fq=type:adres&rows=1&lat=52.103&lon=4.282&fl=weergavenaam,centroide_ll,straatnaam,huisnummer&q=' + encodeURIComponent(q))
+      .then(r => r.json())
       .then(data => {
-        const gevonden = data && data.response && data.response.docs && data.response.docs[0];
-        const match = gevonden && gevonden.centroide_ll && /POINT\(([-0-9.]+) ([-0-9.]+)\)/.exec(gevonden.centroide_ll);
-        if (!match) return;
-        onChange(doc.weergavenaam);
-        onLocatieGevonden(parseFloat(match[2]), parseFloat(match[1]));
+        const doc = data && data.response && data.response.docs && data.response.docs[0];
+        // PDOK geeft altijd íets terug, ook bij een tikfout of onzin. Alleen
+        // overnemen als de straat en het huisnummer echt in het getypte staan.
+        const kaal = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        const getypt = ' ' + kaal(q) + ' ';
+        const nummers = getypt.match(/\d+/g) || [];
+        const klopt = doc && doc.straatnaam && getypt.indexOf(' ' + kaal(doc.straatnaam) + ' ') >= 0
+          && (nummers.length === 0 || nummers.indexOf(String(doc.huisnummer)) >= 0);
+        if (!klopt || !zetGevonden(doc)) {
+          setStatus({ soort: 'fout', tekst: 'Dit adres is niet gevonden. Kijk de spelling na, of klik op de kaart op de juiste plek om de pin zelf te zetten.' });
+        }
       })
-      .catch(() => {});
+      .catch(() => setStatus({ soort: 'fout', tekst: 'Het adres opzoeken lukte niet (geen verbinding?). U kunt de pin ook zelf op de kaart zetten.' }))
+      .finally(() => setLaden(false));
   }
 
   return (
@@ -2585,8 +2709,18 @@ function AdresVeld({ value, onChange, onLocatieGevonden }) {
         type="text"
         value={value}
         placeholder="Straatnaam, huisnummer, plaats"
-        onChange={e => { onChange(e.target.value); zoek(e.target.value); }}
+        onChange={e => { onChange(e.target.value); setStatus(null); zoek(e.target.value); }}
         onFocus={() => suggesties.length && setOpen(true)}
+        ref={invoerRef}
+        onBlur={() => {
+          // Kort wachten: een klik op een suggestie gaat voor (zie kiestSuggestie).
+          setTimeout(zoekZelf, 250);
+        }}
+        onKeyDown={e => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          if (open && suggesties.length > 0) kiesSuggestie(suggesties[0]); else zoekZelf();
+        }}
         autoComplete="off"
         style={{ width: '100%', boxSizing: 'border-box' }}
       />
@@ -2596,6 +2730,7 @@ function AdresVeld({ value, onChange, onLocatieGevonden }) {
           {suggesties.map(s => (
             <div
               key={s.id}
+              onMouseDown={() => { kiestSuggestie.current = true; }}
               onClick={() => kiesSuggestie(s)}
               style={{ padding: '8px 12px', cursor: 'pointer', fontSize: 13, borderBottom: '1px solid var(--line)' }}
             >
@@ -2604,6 +2739,16 @@ function AdresVeld({ value, onChange, onLocatieGevonden }) {
           ))}
         </div>
       )}
+      {status ? (
+        <div className="hint" style={{ marginTop: 6, color: status.soort === 'fout' ? 'var(--danger, #b3261e)' : '#166534' }}>
+          {status.tekst}
+        </div>
+      ) : (!heeftLocatie && String(value || '').trim().length >= 5 && !laden) ? (
+        <button type="button" className="btn btn-sm" style={{ marginTop: 6 }} onClick={zoekZelf}
+          title="Zoek dit adres op en zet de pin op de kaart">
+          <Icon name="map" size={13} /> Zet de pin op dit adres
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -2624,47 +2769,75 @@ function MiniMap({ lat, lng, label, onVerplaats, onAdres }) {
   const [bezig, setBezig] = React.useState(false);
   const [melding, setMelding] = React.useState('');
 
-  React.useEffect(() => {
-    if (!window.L || !ref.current || kaart.current) return;
-    const m = window.L.map(ref.current, { zoomControl: true, scrollWheelZoom: false })
-      .setView([lat, lng], 16);
-    kaart.current = m;
-    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(m);
-    const mk = window.L.marker([lat, lng], { draggable: true, autoPan: true }).addTo(m);
+  const heeftPin = lat != null && lng != null;
+  const labelRef = React.useRef(label);
+  labelRef.current = label;
+
+  // Pin naar een nieuw punt (na slepen of klikken): coördinaten doorgeven en
+  // het adres dat erbij hoort opzoeken.
+  async function naarPunt(punt) {
+    const nlat = Math.round(punt.lat * 1000000) / 1000000;
+    const nlng = Math.round(punt.lng * 1000000) / 1000000;
+    if (cb.current.onVerplaats) cb.current.onVerplaats(nlat, nlng);
+    if (!cb.current.onAdres) return;
+    setBezig(true);
+    try {
+      const r = await fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/reverse?rows=1&type=adres&lat=' + nlat + '&lon=' + nlng);
+      const j = await r.json();
+      const doc = j && j.response && j.response.docs && j.response.docs[0];
+      if (doc && doc.weergavenaam) {
+        cb.current.onAdres(doc.weergavenaam);
+        setMelding('Adres aangepast naar: ' + doc.weergavenaam);
+      } else {
+        setMelding('Op deze plek is geen adres gevonden. De pin staat goed, het adres hierboven is niet veranderd.');
+      }
+    } catch (e) {
+      setMelding('Het adres opzoeken lukte niet. De pin staat wel op de nieuwe plek.');
+    }
+    setBezig(false);
+  }
+
+  function maakPin(la, lo) {
+    const m = kaart.current;
+    if (!m || pin.current) return;
+    const mk = window.L.marker([la, lo], { draggable: true, autoPan: true }).addTo(m);
     pin.current = mk;
     mk.on('dragstart', () => { setMelding(''); });
-    mk.on('dragend', async () => {
-      const punt = mk.getLatLng();
-      const nlat = Math.round(punt.lat * 1000000) / 1000000;
-      const nlng = Math.round(punt.lng * 1000000) / 1000000;
-      if (cb.current.onVerplaats) cb.current.onVerplaats(nlat, nlng);
-      if (!cb.current.onAdres) return;
-      setBezig(true);
-      try {
-        const r = await fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/reverse?rows=1&type=adres&lat=' + nlat + '&lon=' + nlng);
-        const j = await r.json();
-        const doc = j && j.response && j.response.docs && j.response.docs[0];
-        if (doc && doc.weergavenaam) {
-          cb.current.onAdres(doc.weergavenaam);
-          setMelding('Adres aangepast naar: ' + doc.weergavenaam);
-        } else {
-          setMelding('Op deze plek is geen adres gevonden. De pin staat goed, het adres hierboven is niet veranderd.');
-        }
-      } catch (e) {
-        setMelding('Het adres opzoeken lukte niet. De pin staat wel op de nieuwe plek.');
-      }
-      setBezig(false);
+    mk.on('dragend', () => naarPunt(mk.getLatLng()));
+    if (labelRef.current) mk.bindTooltip(labelRef.current, { permanent: true, direction: 'top', offset: [0, -8] });
+  }
+
+  React.useEffect(() => {
+    if (!window.L || !ref.current || kaart.current) return;
+    // Nog geen adres? Dan toch al de kaart, op het midden van de wijk.
+    // (bevinding schoonvader, 03-12: "kaart met pin meteen tonen")
+    const m = window.L.map(ref.current, { zoomControl: true, scrollWheelZoom: false })
+      .setView(heeftPin ? [lat, lng] : [52.103, 4.282], heeftPin ? 16 : 14);
+    kaart.current = m;
+    window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(m);
+    if (heeftPin) maakPin(lat, lng);
+    // Klikken op de kaart zet de pin daar neer (of verplaatst hem).
+    m.on('click', (e) => {
+      setMelding('');
+      if (!pin.current) maakPin(e.latlng.lat, e.latlng.lng); else pin.current.setLatLng(e.latlng);
+      naarPunt(e.latlng);
     });
     return () => { kaart.current = null; pin.current = null; m.remove(); };
   }, []);
 
   React.useEffect(() => {
     // Als het adresveld een nieuwe plek oplevert, verspringt de pin mee.
-    if (!kaart.current || !pin.current || lat == null || lng == null) return;
+    if (!kaart.current) return;
+    if (lat == null || lng == null) {
+      // Formulier leeggemaakt: pin weg, kaart terug naar de wijk.
+      if (pin.current) { pin.current.remove(); pin.current = null; kaart.current.setView([52.103, 4.282], 14); }
+      return;
+    }
+    if (!pin.current) { maakPin(lat, lng); kaart.current.setView([lat, lng], 16); return; }
     const huidig = pin.current.getLatLng();
     if (Math.abs(huidig.lat - lat) < 0.0000001 && Math.abs(huidig.lng - lng) < 0.0000001) return;
     pin.current.setLatLng([lat, lng]);
-    kaart.current.setView([lat, lng], kaart.current.getZoom());
+    kaart.current.setView([lat, lng], Math.max(kaart.current.getZoom(), 16));
   }, [lat, lng]);
 
   React.useEffect(() => {
@@ -2689,7 +2862,9 @@ function MiniMap({ lat, lng, label, onVerplaats, onAdres }) {
           <Icon name="map" size={13} /> {groot ? 'Kaart kleiner' : 'Kaart groter'}
         </button>
         <span className="hint" style={{ margin: 0 }}>
-          {bezig ? 'Bezig met het opzoeken van het adres...' : 'Staat de pin niet goed? Sleep hem naar de juiste plek, dan past het adres zich aan.'}
+          {bezig ? 'Bezig met het opzoeken van het adres...'
+            : heeftPin ? 'Staat de pin niet goed? Sleep hem, of klik op de juiste plek; het adres past zich aan.'
+            : 'Nog geen pin. Kies hierboven een adres uit de lijst, of klik op de kaart waar het is.'}
         </span>
       </div>
       {melding ? <div className="hint" style={{ marginTop: 6 }}>{melding}</div> : null}
@@ -3243,7 +3418,7 @@ function IconenKiezer({ iconen, gekozenLabel, onKies }) {
         borderRadius: 10, background: '#f9fafb', flex: '1 1 320px', minWidth: 0,
       }}>
         {lijst.map(icon => {
-          const url = CMS_ICOON_BASE_URL + icon.bestand;
+          const url = tibIcoonUrl(icon.bestand);
           const gekozen = gekozenLabel === icon.label;
           const onder = zweef && zweef.label === icon.label;
           return (
@@ -3275,7 +3450,7 @@ function IconenKiezer({ iconen, gekozenLabel, onKies }) {
       }}>
         {toon ? (
           <>
-            <img src={CMS_ICOON_BASE_URL + toon.bestand} alt={toon.label}
+            <img src={tibIcoonUrl(toon.bestand)} alt={toon.label}
               style={{ width: 96, height: 96, objectFit: 'contain' }} />
             <div style={{ fontSize: 13.5, fontWeight: 600, wordBreak: 'break-word' }}>{toon.label}</div>
           </>
@@ -3443,6 +3618,7 @@ function ClubjeEdit({ id, onBack }) {
   // De terugknop van de browser sluit dit item in plaats van het CMS te verlaten.
   useTerugknop(onBack);
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
+  const websiteKolom = useWebsiteKolom('clubjes');
   const item = id != null ? (DATA.clubjes.find(c => c.id === id) || null) : null;
   // Van wie is dit item? Alleen de eigenaar mag het aanpassen.
   const magBewerken = tibMagBewerken(item);
@@ -3489,6 +3665,8 @@ function ClubjeEdit({ id, onBack }) {
     const toSave = { ...fd, status: isPublished ? 'Gepubliceerd' : 'Concept' };
     // Zolang de kolommen niet bestaan, gaan startdatum en frequentie niet mee.
     if (planKolommen !== true) TIB_PLAN_VELDEN.forEach(k => { delete toSave[k]; });
+    // Website pas meesturen als de kolom bestaat.
+    if (websiteKolom !== true) delete toSave.website;
     const lijst = DATA.clubjes;
     setBezig(true);
     let gelukt = false;
@@ -3611,24 +3789,25 @@ function ClubjeEdit({ id, onBack }) {
             </div>
             <div className="row-2">
               <Field label="Telefoon (optioneel)"><input type="tel" value={fd.telefoon || ''} onChange={e => up('telefoon', e.target.value)} /></Field>
+              {websiteKolom === true && (
+                <Field label="Website (optioneel)"><WebsiteVeld value={fd.website} onChange={v => up('website', v)} /></Field>
+              )}
             </div>
           </div>
 
           <div className="form-section">
             <h3>Locatie op de Buurtatlas</h3>
-            <div className="sec-sub">Typ het adres en kies de juiste suggestie — de pin springt automatisch naar die plek. Staat de pin niet precies goed? Sleep hem naar de juiste plek — het adres verandert dan mee.</div>
+            <div className="sec-sub">Typ het adres; de pin springt vanzelf naar die plek. Staat de pin niet precies goed? Sleep hem, of klik op de juiste plek in de kaart — het adres verandert dan mee.</div>
             <Field label="Adres">
-              <AdresVeld
+              <AdresVeld heeftLocatie={fd.lat != null && fd.lng != null}
                 value={fd.adres || ''}
                 onChange={v => up('adres', v)}
                 onLocatieGevonden={(lat, lng) => { up('lat', lat); up('lng', lng); }}
               />
             </Field>
-            {fd.lat != null && fd.lng != null ? (
-              <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
+            <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
                 onVerplaats={(la, lo) => { up('lat', la); up('lng', lo); }}
                 onAdres={a => up('adres', a)} />
-            ) : null}
           </div>
 
           <div className="form-section">
@@ -3770,7 +3949,10 @@ function NieuwItemScherm({ onNav }) {
   const clubOfAct = heeft('clubjes') || heeft('activiteiten');
   const metContact = clubOfAct || heeft('netwerken') || heeft('voorzieningen');
   const metPersoon = clubOfAct || heeft('netwerken');
-  const metWebsite = heeft('voorzieningen') || heeft('netwerken');
+  const websiteClubjes = useWebsiteKolom('clubjes');
+  const websiteActiviteiten = useWebsiteKolom('activiteiten');
+  const metWebsite = heeft('voorzieningen') || heeft('netwerken')
+    || (heeft('clubjes') && websiteClubjes === true) || (heeft('activiteiten') && websiteActiviteiten === true);
   const metAdres = clubOfAct || heeft('voorzieningen');
   const metIcoon = clubOfAct || heeft('voorzieningen');
   const alleenNieuws = gekozen.length === 1 && heeft('nieuws');
@@ -3819,8 +4001,11 @@ function NieuwItemScherm({ onNav }) {
       status: publiceer ? 'Gepubliceerd' : 'Concept',
       ...plan,
     };
-    if (soort === 'clubjes') return gedeeld;
-    if (soort === 'activiteiten') return { ...gedeeld, herhalend: fd.frequentie ? fd.frequentie !== 'eenmalig' : true };
+    if (soort === 'clubjes') return websiteClubjes === true ? { ...gedeeld, website: leegNull(fd.website) } : gedeeld;
+    if (soort === 'activiteiten') return {
+      ...gedeeld, herhalend: fd.frequentie ? fd.frequentie !== 'eenmalig' : true,
+      ...(websiteActiviteiten === true ? { website: leegNull(fd.website) } : {}),
+    };
     if (soort === 'nieuws') return {
       titel: naam, lead: kort, inhoud: lang, cat: fd.nieuws_label, auteur: fd.auteur,
       datum: fd.nieuws_datum || null, photo: fd.foto_url || null, photoAlt: fd.foto_alt || '',
@@ -4041,7 +4226,7 @@ function NieuwItemScherm({ onNav }) {
               <div className="row-2">
                 <Field label="Telefoon (optioneel)"><input type="tel" value={fd.telefoon} onChange={e => up('telefoon', e.target.value)} /></Field>
                 {metWebsite && (
-                  <Field label="Website (optioneel)"><input type="text" value={fd.website} onChange={e => up('website', e.target.value)} placeholder="bijv. bibliotheekdenhaag.nl" /></Field>
+                  <Field label="Website (optioneel)"><WebsiteVeld value={fd.website} onChange={v => up('website', v)} placeholder="bijv. bibliotheekdenhaag.nl" /></Field>
                 )}
               </div>
             </div>
@@ -4050,22 +4235,20 @@ function NieuwItemScherm({ onNav }) {
           {metAdres && (
             <div className="form-section">
               <h3>Locatie op de kaart</h3>
-              <div className="sec-sub">Typ het adres en kies de juiste suggestie. Staat de pin niet goed? Sleep hem — het adres verandert mee.</div>
+              <div className="sec-sub">Typ het adres; de pin springt vanzelf naar die plek. Staat de pin niet goed? Sleep hem of klik op de juiste plek — het adres verandert mee.</div>
               <Field label="Adres">
-                <AdresVeld value={fd.adres} onChange={v => up('adres', v)}
+                <AdresVeld heeftLocatie={fd.lat != null && fd.lng != null} value={fd.adres} onChange={v => up('adres', v)}
                   onLocatieGevonden={(lat, lng) => { up('lat', lat); up('lng', lng); }} />
               </Field>
-              {fd.lat != null && fd.lng != null ? (
-                <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
+              <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
                   onVerplaats={(la, lo) => { up('lat', la); up('lng', lo); }}
                   onAdres={a => up('adres', a)} />
-              ) : null}
             </div>
           )}
 
           <div className="form-section">
             <h3>Foto</h3>
-            <div className="sec-sub">Eén foto voor alle aangevinkte plekken.</div>
+            <div className="sec-sub">Eén foto voor alle aangevinkte tabbladen.</div>
             <FotoVeld waarde={fd.foto_url} onChange={v => up('foto_url', v)}
               alt={fd.foto_alt} onAlt={v => up('foto_alt', v)}
               map="items" naam={fd.naam || 'item'} />
@@ -4114,7 +4297,7 @@ function NieuwItemScherm({ onNav }) {
             </button>
             <button className={'btn btn-sm publiceer-knop' + (klaarVoorPubliceren ? ' btn-accent' : '')}
               style={{ width: '100%', marginTop: 8 }} disabled={bezig || !klaarVoorPubliceren}
-              title={klaarVoorPubliceren ? 'Zet het op de website, op elke aangevinkte plek'
+              title={klaarVoorPubliceren ? 'Zet het op de website, in elk aangevinkt tabblad'
                 : 'Eerst de verplichte velden invullen; zie de lijst hieronder'}
               onClick={() => bewaar(true)}>
               {klaarVoorPubliceren && <Icon name="check" size={13} />} Publiceren
@@ -4820,6 +5003,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
   const eigenaarTekst = (itemProp && itemProp.eigenaar_id && window._tibGebruikersNamen && window._tibGebruikersNamen[itemProp.eigenaar_id])
     ? ' (' + window._tibGebruikersNamen[itemProp.eigenaar_id] + ')' : '';
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
+  const websiteKolom = useWebsiteKolom('activiteiten');
   const item = itemProp && itemProp.id != null ? itemProp : null;
   const leeg = {
     naam: '', categorie: 'Ontmoeting/Sociaal', wijk: TIB_STANDAARD_WIJK,
@@ -4874,6 +5058,8 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     if (betaalKolommen !== true) TIB_BETAAL_VELDEN.forEach(k => { delete toSave[k]; });
     // Idem voor startdatum en frequentie (blok 4).
     if (planKolommen !== true) TIB_PLAN_VELDEN.forEach(k => { delete toSave[k]; });
+    // Website pas meesturen als de kolom bestaat.
+    if (websiteKolom !== true) delete toSave.website;
     const lijst = DATA.activiteiten;
     setBezig(true);
     let gelukt = false;
@@ -5104,24 +5290,25 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
             </div>
             <div className="row-2">
               <Field label="Telefoon (optioneel)"><input type="tel" value={fd.telefoon || ''} onChange={e => up('telefoon', e.target.value)} /></Field>
+              {websiteKolom === true && (
+                <Field label="Website (optioneel)"><WebsiteVeld value={fd.website} onChange={v => up('website', v)} /></Field>
+              )}
             </div>
           </div>
 
           <div className="form-section">
             <h3>Locatie op de Buurtatlas</h3>
-            <div className="sec-sub">Typ het adres en kies de juiste suggestie — de pin springt automatisch naar die plek. Staat de pin niet precies goed? Sleep hem naar de juiste plek — het adres verandert dan mee.</div>
+            <div className="sec-sub">Typ het adres; de pin springt vanzelf naar die plek. Staat de pin niet precies goed? Sleep hem, of klik op de juiste plek in de kaart — het adres verandert dan mee.</div>
             <Field label="Adres">
-              <AdresVeld
+              <AdresVeld heeftLocatie={fd.lat != null && fd.lng != null}
                 value={fd.adres || ''}
                 onChange={v => up('adres', v)}
                 onLocatieGevonden={(lat, lng) => { up('lat', lat); up('lng', lng); }}
               />
             </Field>
-            {fd.lat != null && fd.lng != null ? (
-              <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
+            <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
                 onVerplaats={(la, lo) => { up('lat', la); up('lng', lo); }}
                 onAdres={a => up('adres', a)} />
-            ) : null}
           </div>
 
           <div className="form-section">
@@ -6648,7 +6835,7 @@ function PartnerEdit({ item, onBack }) {
               <Field label="E-mail"><input type="email" value={fd.email || ''} onChange={e => up('email', e.target.value)} /></Field>
             </div>
             )}
-            <Field label="Website"><input type="url" value={fd.website || ''} onChange={e => up('website', e.target.value)} placeholder="https://" /></Field>
+            <Field label="Website"><WebsiteVeld value={fd.website} onChange={v => up('website', v)} placeholder="bijv. www.voorbeeld.nl" /></Field>
             {extraKolommen === false && (
               <HintCard variant="warn" icon="warn" style={{ margin: '4px 0 12px' }}>
                 De velden "Korte naam", "Eén regel eronder" en de contactgegevens werken pas nadat <strong>sql/blok3_partners.sql</strong> in Supabase is uitgevoerd.
@@ -6668,19 +6855,17 @@ function PartnerEdit({ item, onBack }) {
           </div>
           <div className="form-section">
             <h3>Locatie op de Buurtatlas</h3>
-            <div className="sec-sub">Typ het adres en kies de juiste suggestie — de pin springt automatisch naar die plek. Staat de pin niet precies goed? Sleep hem naar de juiste plek — het adres verandert dan mee.</div>
+            <div className="sec-sub">Typ het adres; de pin springt vanzelf naar die plek. Staat de pin niet precies goed? Sleep hem, of klik op de juiste plek in de kaart — het adres verandert dan mee.</div>
             <Field label="Adres">
-              <AdresVeld
+              <AdresVeld heeftLocatie={fd.lat != null && fd.lng != null}
                 value={fd.adres || ''}
                 onChange={v => up('adres', v)}
                 onLocatieGevonden={(lat, lng) => { up('lat', lat); up('lng', lng); }}
               />
             </Field>
-            {(fd.lat && fd.lng) && (
-              <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
+            <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
                 onVerplaats={(la, lo) => { up('lat', la); up('lng', lo); }}
                 onAdres={a => up('adres', a)} />
-            )}
           </div>
         </div>
         <div>
@@ -6910,25 +7095,23 @@ function VoorzieningEdit({ item, onBack, onOpgeslagen }) {
               </Field>
             </div>
             <Field label="Website (optioneel)">
-              <input type="text" value={fd.website || ''} onChange={e => up('website', e.target.value)} placeholder="bijv. apotheekduinstraat.nl" />
+              <WebsiteVeld value={fd.website} onChange={v => up('website', v)} placeholder="bijv. apotheekduinstraat.nl" />
             </Field>
           </div>
 
           <div className="form-section">
             <h3>Locatie op de kaart</h3>
-            <div className="sec-sub">Typ het adres en kies de juiste suggestie — de pin springt automatisch naar die plek. Staat de pin niet precies goed? Sleep hem naar de juiste plek — het adres verandert dan mee. Zonder adres verschijnt de voorziening wel in de lijst, maar niet op de kaart.</div>
+            <div className="sec-sub">Typ het adres; de pin springt vanzelf naar die plek. Staat de pin niet precies goed? Sleep hem, of klik op de juiste plek in de kaart — het adres verandert dan mee. Zonder adres verschijnt de voorziening wel in de lijst, maar niet op de kaart.</div>
             <Field label="Adres">
-              <AdresVeld
+              <AdresVeld heeftLocatie={fd.lat != null && fd.lng != null}
                 value={fd.adres || ''}
                 onChange={v => up('adres', v)}
                 onLocatieGevonden={(lat, lng) => { up('lat', lat); up('lng', lng); }}
               />
             </Field>
-            {(fd.lat && fd.lng) && (
-              <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
+            <MiniMap lat={fd.lat} lng={fd.lng} label={fd.naam}
                 onVerplaats={(la, lo) => { up('lat', la); up('lng', lo); }}
                 onAdres={a => up('adres', a)} />
-            )}
           </div>
 
           <div className="form-section">
@@ -7336,7 +7519,7 @@ function NetwerkEdit({ item, onBack, onOpgeslagen }) {
               <Field label="Doelgroep"><input type="text" value={fd.doelgroep || ''} onChange={e => up('doelgroep', e.target.value)} placeholder="bijv. Zorg & welzijn" /></Field>
               <Field label="Bereik / locatie"><input type="text" value={fd.locatie || ''} onChange={e => up('locatie', e.target.value)} placeholder="bijv. Wijk" /></Field>
             </div>
-            <Field label="Website"><input type="text" value={fd.website || ''} onChange={e => up('website', e.target.value)} placeholder="bijv. welzijnscheveningen.nl" /></Field>
+            <Field label="Website"><WebsiteVeld value={fd.website} onChange={v => up('website', v)} placeholder="bijv. welzijnscheveningen.nl" /></Field>
             <Field label="Omschrijving" hint="De tekst onder de naam op de Netwerken-pagina.">
               <textarea value={fd.omschrijving || ''} onChange={e => up('omschrijving', e.target.value)} rows={3} />
             </Field>
@@ -8707,12 +8890,14 @@ function VoorzieningSoortenBeheer({ kleuren }) {
   );
 }
 
+// Staat in de map iconen/ van de site zelf (www én app serveren dezelfde map).
+const TIB_ICOON_SPELLEN = 'https://www.thuisindebuurt.nl/iconen/spellen.png';
 const CMS_ICONEN = [
   { label: 'wandelen', bestand: 'wandelen.png' },
   { label: 'fietsen', bestand: 'fietsen.png' },
   { label: 'koffie', bestand: 'koffie.png' },
   { label: 'eten', bestand: 'eten.png' },
-  { label: 'gamen', bestand: 'gamen.png' },
+  { label: 'spellen', bestand: TIB_ICOON_SPELLEN },
   { label: 'layout', bestand: 'layout.png' },
   { label: 'puzzel', bestand: 'puzzel.png' },
   { label: 'zingen', bestand: 'zingen.png' },
@@ -8774,6 +8959,21 @@ const CMS_ICONEN = [
   { label: 'overig', bestand: 'overig.png' },
 ];
 const CMS_ICOON_BASE_URL = 'https://bxklumejqczcmhrpzstt.supabase.co/storage/v1/object/public/icons/';
+// Een icoon kan ook een volledig adres hebben (zoals "spellen", dat op de site
+// zelf staat); anders hoort het in de opslagmap "icons".
+function tibIcoonUrl(bestand) {
+  return /^https?:\/\//.test(String(bestand || '')) ? bestand : CMS_ICOON_BASE_URL + bestand;
+}
+// "gamen" (een spelcomputer) heet nu "spellen": schaken, kaarten, puzzelen.
+// Het oude bestand blijft in de opslag staan (er wordt niets verwijderd), maar
+// verschijnt niet meer in de keuzelijst. Uploadt iemand later zelf een
+// spellen.png in de opslag, dan wint die. (bevinding schoonvader, 03-12)
+const TIB_ICONEN_VERBORGEN = ['gamen'];
+function tibIconenBijwerken(lijst) {
+  const l = (lijst || []).filter(i => TIB_ICONEN_VERBORGEN.indexOf(i.label) < 0);
+  if (!l.some(i => i.label === 'spellen')) l.push({ label: 'spellen', bestand: TIB_ICOON_SPELLEN });
+  return l.sort((a, b) => a.label.localeCompare(b.label, 'nl'));
+}
 
 // G13: de iconenlijst komt uit de opslagmap "icons" in Supabase, zodat een
 // geüpload icoon meteen te kiezen is. Lukt ophalen niet (geen verbinding, geen
@@ -8790,7 +8990,7 @@ async function tibLaadIconen(opnieuw) {
     const lijst = (data || [])
       .filter(f => f && f.name && /\.(png|svg|jpe?g)$/i.test(f.name))
       .map(f => ({ label: f.name.replace(/\.[^.]+$/, ''), bestand: f.name }));
-    if (lijst.length > 0) _tibIconenCache = lijst;
+    if (lijst.length > 0) _tibIconenCache = tibIconenBijwerken(lijst);
   } catch (e) {
     console.warn('Iconen ophalen mislukt, vaste lijst wordt gebruikt:', e && e.message);
   }
@@ -9197,7 +9397,7 @@ function MediaScreen() {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 10 }}>
           {iconenLijst.map(icon => {
-            const url = CMS_ICOON_BASE_URL + icon.bestand;
+            const url = tibIcoonUrl(icon.bestand);
             const isCopied = copiedLabel === icon.label;
             return (
               <div
@@ -11505,6 +11705,8 @@ function __mapClubjesToDb(item) {
   // (sql/blok4_startdatum_frequentie.sql), dan laat het scherm ze weg en
   // blijft opslaan gewoon werken.
   TIB_PLAN_VELDEN.forEach(function(k) { if (item[k] !== undefined) mapped[k] = item[k] === '' ? null : item[k]; });
+  // Website (03-12): het scherm laat hem weg zolang de kolom niet bestaat.
+  if (item.website !== undefined) mapped.website = item.website === '' ? null : item.website;
   return mapped;
 }
 
@@ -11549,6 +11751,8 @@ function __mapActiviteitenToDb(item) {
   ].forEach(function(k) { if (item[k] !== undefined) rij[k] = item[k]; });
   // Hetzelfde voor startdatum en frequentie (blok 4).
   TIB_PLAN_VELDEN.forEach(function(k) { if (item[k] !== undefined) rij[k] = item[k] === '' ? null : item[k]; });
+  // Website (03-12): het scherm laat hem weg zolang de kolom niet bestaat.
+  if (item.website !== undefined) rij.website = item.website === '' ? null : item.website;
   return rij;
 }
 
