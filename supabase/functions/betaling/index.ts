@@ -163,7 +163,7 @@ Deno.serve(async (req) => {
 
       const { data, error } = await db
         .from('aanmeldingen')
-        .select('id, betaalstatus, bedrag, personen, activiteit_id, mollie_id, adres')
+        .select('id, betaalstatus, bedrag, personen, activiteit_id, clubje_id, mollie_id, adres')
         .eq('kenmerk', kenmerk)
         .maybeSingle()
       if (error) throw error
@@ -230,9 +230,10 @@ Deno.serve(async (req) => {
          met de actie "adres". */
       let naam: string | null = null
       let vraagAdres = false
-      if (data.activiteit_id) {
+      if (data.activiteit_id || data.clubje_id) {
         const { data: act } = await db
-          .from('activiteiten').select('naam, vraag_adres').eq('id', data.activiteit_id).maybeSingle()
+          .from(data.clubje_id ? 'clubjes' : 'activiteiten').select('naam, vraag_adres')
+          .eq('id', data.clubje_id || data.activiteit_id).maybeSingle()
         naam = (act && act.naam) || null
         vraagAdres = !!(act && act.vraag_adres === true)
       }
@@ -346,15 +347,20 @@ Deno.serve(async (req) => {
       return json({ error: 'Online betalen staat nog niet aan.' }, 400)
     }
 
-    const activiteitId = parseInt(String(body.activiteit_id).replace(/^[a-zA-Z]+/, ''), 10)
-    if (isNaN(activiteitId)) return json({ error: 'Geen geldige activiteit.' }, 400)
+    /* Activiteit óf bewonersinitiatief (04-12). Een bewonersinitiatief komt
+       binnen als clubje_id; dezelfde kolommen, dezelfde regels. */
+    const isClubje = body.clubje_id !== undefined && body.clubje_id !== null && body.clubje_id !== ''
+    const itemTabel = isClubje ? 'clubjes' : 'activiteiten'
+    const itemKolom = isClubje ? 'clubje_id' : 'activiteit_id'
+    const activiteitId = parseInt(String(isClubje ? body.clubje_id : body.activiteit_id).replace(/^[a-zA-Z]+/, ''), 10)
+    if (isNaN(activiteitId)) return json({ error: isClubje ? 'Geen geldig bewonersinitiatief.' : 'Geen geldige activiteit.' }, 400)
 
     const email = String(body.email || '').trim()
     if (!isEmail(email)) return json({ error: 'Vul een geldig e-mailadres in.' }, 400)
 
     // ── De activiteit ophalen; die bepaalt alles wat met geld te maken heeft.
     const { data: act, error: actFout } = await db
-      .from('activiteiten')
+      .from(itemTabel)
       .select('id, naam, status, betaald, prijs, servicekosten, max_personen, plekken, aanmelden_tot, betaalmethodes')
       .eq('id', activiteitId)
       .maybeSingle()
@@ -398,7 +404,7 @@ Deno.serve(async (req) => {
       const { data: bezet, error: telFout } = await db
         .from('aanmeldingen')
         .select('personen, betaalstatus')
-        .eq('activiteit_id', activiteitId)
+        .eq(itemKolom, activiteitId)
       if (telFout) throw telFout
       const bezetteplekken = (bezet || [])
         .filter((r: any) => ['open', 'wacht', 'betaald', 'contant'].includes(r.betaalstatus || 'open'))
@@ -429,9 +435,9 @@ Deno.serve(async (req) => {
         naam: deelnemers[0].naam,
         email: email,
         telefoon: String(body.telefoon || '').trim().slice(0, 40) || null,
-        type: 'activiteit',
+        type: isClubje ? 'clubje' : 'activiteit',
         status: 'nieuw',
-        activiteit_id: activiteitId,
+        [itemKolom]: activiteitId,
         personen: personen,
         deelnemers: deelnemers,
         antwoorden: (body.antwoorden && typeof body.antwoorden === 'object') ? body.antwoorden : {},

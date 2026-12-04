@@ -74,13 +74,15 @@ export async function stuurBevestigingAlsNodig(db: Db, soort: 'aanmelding' | 'bo
     )
   } else {
     let act: Record<string, unknown> | null = null
-    if (rij.activiteit_id) {
-      const r = await db.from('activiteiten').select('naam, wanneer, waar, adres').eq('id', rij.activiteit_id).maybeSingle()
+    if (rij.activiteit_id || rij.clubje_id) {
+      // Ook een bewonersinitiatief kan betaald zijn (04-12).
+      const r = await db.from(rij.clubje_id ? 'clubjes' : 'activiteiten').select('naam, wanneer, waar, adres')
+        .eq('id', rij.clubje_id || rij.activiteit_id).maybeSingle()
       act = r.data || null
     }
     const personen = Number(rij.personen) || 1
     const regels: Array<[string, string]> = [
-      ['Activiteit', String((act && act.naam) || 'activiteit')],
+      [rij.clubje_id ? 'Bewonersinitiatief' : 'Activiteit', String((act && act.naam) || 'activiteit')],
     ]
     if (act && act.wanneer) regels.push(['Wanneer', String(act.wanneer)])
     if (act && (act.waar || act.adres)) regels.push(['Waar', String(act.waar || act.adres)])
