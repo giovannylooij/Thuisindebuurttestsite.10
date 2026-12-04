@@ -1164,7 +1164,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.295', datum: '04-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.298', datum: '04-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -2423,20 +2423,24 @@ function Dashboard({ onNav, onPreview, badges }) {
 
       {/* Tiles */}
       <div className={"grid " + (tibIsAssistent() ? "grid-3" : "grid-4")} style={{ marginBottom: 24 }}>
+        {/* Echte aantallen (04-12); hier stonden vaste getallen (9, 9, 5) in de code.
+            Het derde tegeltje telde losse agenda-items, die niet meer in de
+            weekagenda op de site staan; nu de concepten die nog wachten. */}
         <div className="tile">
           <div className="tile-label">Gepubliceerde bewonersinitiatieven</div>
-          <div className="tile-value">9</div>
+          <div className="tile-value">{(DATA.clubjes || []).filter(c => c.status === 'Gepubliceerd').length}</div>
           <div className="tile-delta flat">Live op /clubjes</div>
         </div>
         <div className="tile">
-          <div className="tile-label">Activiteiten</div>
-          <div className="tile-value">9</div>
+          <div className="tile-label">Gepubliceerde activiteiten</div>
+          <div className="tile-value">{(DATA.activiteiten || []).filter(a => a.status === 'Gepubliceerd').length}</div>
           <div className="tile-delta flat">Live op /activiteiten</div>
         </div>
         <div className="tile">
-          <div className="tile-label">Aankomende agenda</div>
-          <div className="tile-value">5</div>
-          <div className="tile-delta flat">Komende 8 weken</div>
+          <div className="tile-label">{tibIsAssistent() ? 'Mijn concepten' : 'Concepten'}</div>
+          <div className="tile-value">{[DATA.clubjes, DATA.activiteiten, DATA.nieuws]
+            .reduce((n, l) => n + tibZichtbaarVoorMij(l || []).filter(x => x.status === 'Concept').length, 0)}</div>
+          <div className="tile-delta flat">Nog niet op de website</div>
         </div>
         {/* "Laatste update / CMS geopend" zei niets; weg voor de assistent (03-12). */}
         {!tibIsAssistent() && <div className="tile">
@@ -11023,6 +11027,20 @@ function MasterDetail({ items, loading, selectedId, onSelect, renderListItem, re
 }
 
 /* Aanmeldingen */
+// Status van een inzending opslaan, en zeggen als het niet lukt (04-12).
+// Tot nu toe slikten deze schermen een fout stil in en deden ze alsof het
+// gelukt was (bij Bestellingen werd "betaald" zo maandenlang geweigerd).
+// .select() laat ook zien of er echt een rij is aangepast: zonder rechten
+// geeft de database geen fout, maar past hij niets aan.
+async function tibStatusOpslaan(tabel, id, status) {
+  const { data, error } = await window.supabase.from(tabel).update({ status }).eq('id', id).select('id');
+  if (error || !data || (Array.isArray(data) && data.length === 0)) {
+    window.__showToast && window.__showToast('Status niet opgeslagen' + (error ? ': ' + error.message : ' — geen rechten om dit te wijzigen.'));
+    return false;
+  }
+  return true;
+}
+
 function AanmeldingenScreen({ onBadgeRefresh }) {
   const [items, setItems] = React.useState([]);
   const [loading, setLoading] = React.useState(true);
@@ -11034,7 +11052,7 @@ function AanmeldingenScreen({ onBadgeRefresh }) {
   }, []);
 
   async function updateStatus(id, status) {
-    await window.supabase.from('aanmeldingen').update({ status }).eq('id', id);
+    if (!(await tibStatusOpslaan('aanmeldingen', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
   }
 
@@ -11100,7 +11118,7 @@ function MeedoenAanvragenScreen({ onBadgeRefresh }) {
   }, []);
 
   async function updateStatus(id, status) {
-    await window.supabase.from('aanmeldingen').update({ status }).eq('id', id);
+    if (!(await tibStatusOpslaan('aanmeldingen', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
   }
 
@@ -11166,7 +11184,7 @@ function BgAanvragenScreen({ onBadgeRefresh }) {
   }, []);
 
   async function updateStatus(id, status) {
-    await window.supabase.from('buurtgroep_aanvragen').update({ status }).eq('id', id);
+    if (!(await tibStatusOpslaan('buurtgroep_aanvragen', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
   }
 
@@ -11249,7 +11267,7 @@ function BerichtenScreen({ onBadgeRefresh }) {
   }, []);
 
   async function updateStatus(id, status) {
-    await window.supabase.from('contact_berichten').update({ status }).eq('id', id);
+    if (!(await tibStatusOpslaan('contact_berichten', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
   }
 
@@ -11314,7 +11332,7 @@ function MeldingenScreen({ onBadgeRefresh }) {
   }, []);
 
   async function updateStatus(id, status) {
-    await window.supabase.from('meldingen').update({ status }).eq('id', id);
+    if (!(await tibStatusOpslaan('meldingen', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
     onBadgeRefresh && onBadgeRefresh();
   }
@@ -11390,11 +11408,7 @@ function BestellingenScreen({ onBadgeRefresh }) {
   async function updateStatus(id, status) {
     // Fout niet meer stil inslikken: de database weigerde "betaald" jarenlang
     // zonder dat iemand het zag; het scherm deed alsof het gelukt was. (04-12)
-    const { error } = await window.supabase.from('boek_bestellingen').update({ status }).eq('id', id);
-    if (error) {
-      window.__showToast && window.__showToast('Status niet opgeslagen: ' + error.message);
-      return;
-    }
+    if (!(await tibStatusOpslaan('boek_bestellingen', id, status))) return;
     setItems(prev => prev.map(i => i.id === id ? { ...i, status } : i));
   }
 
