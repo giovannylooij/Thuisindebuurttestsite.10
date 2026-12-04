@@ -31,8 +31,8 @@
 
 **Afgerond 3–4 december:** fase 1 + punten 1–8 schoonvader (zoeken, kaart schermvullend,
 wijklijst, interne notities, kaartjes −/+, Horeca-filter, Gepubliceerd/Concept, websiteveld,
-delen, tooltips), wijknamen gelijkgetrokken, betalen klaargezet en getest (boek, activiteit,
-bewonersinitiatief, Nieuw item, mail via Resend), menubalk netjes + Doneren uit het menu,
+delen, tooltips), wijknamen gelijkgetrokken, betalen klaargezet (boek en bewonersinitiatief
+getest met proefbetaling, activiteit via dezelfde route, Nieuw item, mail via Resend), menubalk netjes + Doneren uit het menu,
 dashboard telt echt, weekagenda op telefoon, statusknoppen gelijk aan de database.
 
 
