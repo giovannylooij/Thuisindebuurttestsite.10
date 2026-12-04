@@ -13,8 +13,6 @@
 - [ ] **Eén item in meerdere tabbladen** in plaats van losse kopieën (bevinding schoonvader).
       Keuzes: koppelen (advies) of één tabel; meerdere categorieën met één hoofdcategorie;
       gelijke kleuren in alle tabbladen; evenementen als soort; Buurtatlas als hoofdscherm.
-- [ ] Dashboard van Margareth ook opschonen (Snel toevoegen, Laatste update, kaartje Website,
-      datum onderin)? Bij de assistent is dat al gedaan.
 - [ ] Database opschonen, alleen met ja per item: functie `tib_diagnose`, dubbel boek
       Herman Koch, oude testbestelling boek van 13-11.
 
@@ -27,6 +25,7 @@
 - [ ] Naam activiteit "Inlooop koffie-ochtend" (drie o's) laten verbeteren in het CMS.
 
 **Niet doen / later**
+- Dashboard van Margareth opschonen: voorlopig niet, blijft zoals het is (Giovanny, 04-12).
 - Vertalen EN/DE/FR: voorlopig niet; browsers vertalen zelf. Bij echte vraag: automatisch (DeepL).
 
 **Afgerond 3–4 december:** fase 1 + punten 1–8 schoonvader (zoeken, kaart schermvullend,
