@@ -1,6 +1,40 @@
 # To-do & stand van zaken — Thuis in de Buurt
 
-*Bijgewerkt: 3 december 2026 (betalen via Mollie klaargezet)*
+*Bijgewerkt: 4 december 2026*
+
+## ✅ Openstaand — stand 4 december 2026
+
+**Kan Claude meteen doen**
+- [ ] Facebook-link op de site nakijken.
+- [ ] `VOLGENDE-GESPREK.md` bijwerken (verouderd).
+- [ ] Optioneel: één proefbetaling voor een activiteit (boek en bewonersinitiatief zijn al getest).
+
+**Eerst beslissen (Margareth / schoonvader / Giovanny)**
+- [ ] **Eén item in meerdere tabbladen** in plaats van losse kopieën (bevinding schoonvader).
+      Keuzes: koppelen (advies) of één tabel; meerdere categorieën met één hoofdcategorie;
+      gelijke kleuren in alle tabbladen; evenementen als soort; Buurtatlas als hoofdscherm.
+- [ ] Dashboard van Margareth ook opschonen (Snel toevoegen, Laatste update, kaartje Website,
+      datum onderin)? Bij de assistent is dat al gedaan.
+- [ ] Database opschonen, alleen met ja per item: functie `tib_diagnose`, dubbel boek
+      Herman Koch, oude testbestelling boek van 13-11.
+
+**Ligt bij Giovanny / Thuis in de Buurt**
+- [ ] Mollie live: eigen account (KvK, bankrekening, websiteprofiel thuisindebuurt.nl),
+      live sleutel als secret `MOLLIE_API_KEY`, schakelaar aan (zie sectie Betalen hieronder).
+- [ ] Donorbox: uitbetaling naar de juiste rekening (stond op "Livingstone").
+- [ ] thuisindebuurt.org doorsturen naar .nl (Hostnet, domeininstellingen).
+- [ ] Foto Parklunch uit de Dropbox van TiB aanleveren.
+- [ ] Naam activiteit "Inlooop koffie-ochtend" (drie o's) laten verbeteren in het CMS.
+
+**Niet doen / later**
+- Vertalen EN/DE/FR: voorlopig niet; browsers vertalen zelf. Bij echte vraag: automatisch (DeepL).
+
+**Afgerond 3–4 december:** fase 1 + punten 1–8 schoonvader (zoeken, kaart schermvullend,
+wijklijst, interne notities, kaartjes −/+, Horeca-filter, Gepubliceerd/Concept, websiteveld,
+delen, tooltips), wijknamen gelijkgetrokken, betalen klaargezet en getest (boek, activiteit,
+bewonersinitiatief, Nieuw item, mail via Resend), menubalk netjes + Doneren uit het menu,
+dashboard telt echt, weekagenda op telefoon, statusknoppen gelijk aan de database.
+
 
 ## Samenvatting
 
