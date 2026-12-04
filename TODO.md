@@ -27,7 +27,7 @@ loopt mee, verwijderen wordt geblokkeerd zolang een categorie in gebruik is).
 
 ---
 
-## 💳 Betalen via Mollie — stand 03-12-2026: alles klaargezet, wacht op eigen account
+## 💳 Betalen via Mollie — stand 04-12-2026: gebouwd én getest, wacht op eigen account
 
 Alles is gebouwd. Er gaat niets aan voor bezoekers tot de schakelaar om gaat.
 Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
@@ -37,8 +37,16 @@ Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
 - [x] Boek online betalen: server rekent de prijs uit (CMS `boek.prijs`, anders € 20),
       bestelling + betaalstatus in CMS bij Bestellingen; na betalen gaat de
       bestelling vanzelf van "nieuw" naar "betaald".
-- [x] Bevestigingsmail na betalen (activiteit én boek), via de Hostnet-mailbox,
-      nooit dubbel. Verstuurt pas als `MAIL_WACHTWOORD` als secret staat.
+- [x] Bevestigingsmail na betalen (activiteit, bewonersinitiatief én boek), nooit
+      dubbel. Loopt via **Resend** (`RESEND_API_KEY` staat, domein geverifieerd,
+      afzender en antwoordadres info@thuisindebuurt.nl). Hostnet blijft terugval.
+- [x] Betalen ook bij **bewonersinitiatieven** (04-12, sql/betaalde-initiatieven.sql)
+      en meteen in **Nieuw item**. Betaalblok in het CMS is één gedeeld onderdeel.
+- [x] Bestelstatus boek: database stond "betaald" niet toe; opgelost met
+      sql/boek-status-toestaan.sql, en het CMS meldt nu als opslaan mislukt.
+- [x] **Proefbetalingen geslaagd (04-12, testsleutel):** boek (TIB-XZJPTQFVH483) en
+      bewonersinitiatief Happy Feet (TIB-BB6KFUK9BZQ6): status betaald, in het CMS,
+      mail binnen. Happy Feet daarna weer op niet-betalen gezet.
 - [x] Eén schakelaar in de database: `pagina_teksten` instellingen/online_betalen.
       Zet site, CMS én server tegelijk aan. Testen vooraf: `?betaaltest=1`
       achter het adres (alleen in die browser), `?betaaltest=0` zet het uit.
@@ -46,15 +54,13 @@ Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
 - [x] Hintkaarten "koppeling zit er nog niet in" vervangen.
 
 **Stappenlijst om aan te zetten:**
-1. [ ] `sql/mollie-klaarzetten.sql` draaien (kan nu al).
-2. [ ] Serverfuncties `betaling` en `betaling-webhook` opnieuw plaatsen
-       (inclusief `_shared/mail.ts` en `_shared/bevestiging.ts`). Webhook met
-       `--no-verify-jwt`.
-3. [ ] Secrets in Supabase (Giovanny zelf, nooit in chat of git):
-       `MAIL_WACHTWOORD` (wachtwoord van de afzender-mailbox), eventueel
-       `MAIL_AFZENDER` (standaard info@thuisindebuurt.nl) en `MAIL_KOPIE`.
-4. [ ] Testen met de testsleutel: `?betaaltest=1`, één proefbetaling door
-       Giovanny (activiteit en boek). Ik controleer status, CMS en mail.
+1. [x] `sql/mollie-klaarzetten.sql` gedraaid.
+2. [x] Serverfuncties geplaatst met de CLI vanaf deze laptop:
+       `npx supabase@latest functions deploy betaling --remote=bxklumejqczcmhrpzstt --yes`
+       `npx supabase@latest functions deploy betaling-webhook --no-verify-jwt --remote=bxklumejqczcmhrpzstt --yes`
+3. [x] Mail: `RESEND_API_KEY` als secret (Giovanny).
+4. [x] Getest met de testsleutel (boek + bewonersinitiatief). Activiteit werkt via
+       dezelfde route; eventueel nog één proef.
 5. [ ] Eigen Mollie-account voor Thuis in de Buurt (KvK, bankrekening,
        websiteprofiel thuisindebuurt.nl). Nu staat "Nexa Onderhoudsbedrijf"
        op de betaalpagina.
