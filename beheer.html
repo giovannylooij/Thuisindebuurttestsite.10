@@ -600,6 +600,11 @@ a { color: inherit; text-decoration: none; }
 .notitie-knop { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 8px; border-radius: 999px; border: 1px solid #f1e3b0; background: #fff4d6; color: #8a5a00; font-size: 11.5px; font-weight: 600; cursor: pointer; vertical-align: middle; }
 .notitie-knop:hover { background: #ffe9a8; }
 .notitie-kaart { background: #fffbea; border-color: #f1e3b0; }
+.extra-cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.extra-cat { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer; background: #fff; user-select: none; }
+.extra-cat input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+.extra-cat.aan { border-color: var(--accent); background: var(--cream-2); font-weight: 600; }
+.extra-cat-bol { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .wijk-lijst { position: absolute; top: 100%; left: 0; right: 0; z-index: 30; margin-top: 4px; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); max-height: 220px; overflow-y: auto; }
 .wijk-optie { padding: 8px 12px; font-size: 13px; cursor: pointer; border-bottom: 1px solid var(--line); }
 .wijk-optie:last-child { border-bottom: 0; }
@@ -1164,7 +1169,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.299', datum: '04-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.303', datum: '07-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -3179,6 +3184,55 @@ function CategorieSelect({ value, onChange }) {
   );
 }
 
+/* ── Een item in meerdere categorieën (bevinding schoonvader, 07-12) ──
+   De hoofdcategorie (hierboven) bepaalt kleur en label. Hier vink je aan in
+   welke categorieën het item óók verschijnt, bijvoorbeeld schaken: Spel én
+   Ontmoeting/Sociaal. Een evenement krijgt er "Evenement/Festival" bij.
+   Werkt pas na sql/meerdere-categorieen.sql; tot dan is het vak weg. */
+const _tibExtraCatKolom = {};
+function useExtraCatKolom(tabel) {
+  const [ok, setOk] = React.useState(null);
+  React.useEffect(() => {
+    let levend = true;
+    if (!_tibExtraCatKolom[tabel]) {
+      _tibExtraCatKolom[tabel] = Promise.resolve(window.supabase.from(tabel).select('extra_categorieen').limit(1))
+        .then(({ error }) => !error).catch(() => false);
+    }
+    _tibExtraCatKolom[tabel].then(v => { if (levend) setOk(v); });
+    return () => { levend = false; };
+  }, [tabel]);
+  return ok;
+}
+function tibExtraCatsSchoon(lijst, hoofd) {
+  const gezien = {};
+  return (Array.isArray(lijst) ? lijst : []).map(x => String(x || '').trim())
+    .filter(x => x && x !== hoofd && !gezien[x] && (gezien[x] = true));
+}
+function ExtraCategorieen({ waarde, hoofd, onChange }) {
+  const [opties, setOpties] = React.useState(null);
+  React.useEffect(() => {
+    window.supabase.from('categorieen').select('naam, kleur').order('volgorde')
+      .then(({ data }) => setOpties(data || []));
+  }, []);
+  if (opties === null) return <div className="hint">Laden…</div>;
+  const gekozen = tibExtraCatsSchoon(waarde, hoofd);
+  return (
+    <div className="extra-cats">
+      {opties.filter(o => o.naam !== hoofd).map(o => {
+        const aan = gekozen.indexOf(o.naam) >= 0;
+        return (
+          <label key={o.naam} className={'extra-cat' + (aan ? ' aan' : '')}>
+            <input type="checkbox" checked={aan}
+              onChange={e => onChange(e.target.checked ? gekozen.concat([o.naam]) : gekozen.filter(x => x !== o.naam))} />
+            <span className="extra-cat-bol" style={{ background: o.kleur || '#7a7363' }}></span>
+            {o.naam}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ===== Punt 16 — rijen slepen om de volgorde te bepalen (Margareth, 3-11) =====
    Zelfde rekenwerk als op de site (bundle-src/ui.jsx): het veld `volgorde`
    bepaalt de plek op de website, 1 staat bovenaan. Verplaatsen schrijft de
@@ -3397,7 +3451,7 @@ function ClubjesList({ onNav, onEdit, profile }) {
   );
   const rows = tibZichtbaarVoorMij(volleLijst)
     .filter(c => !isBeheerder || c.id === profile.club_id)
-    .filter(c => filter === 'Alle' || c.categorie === filter)
+    .filter(c => filter === 'Alle' || c.categorie === filter || (Array.isArray(c.extra_categorieen) && c.extra_categorieen.indexOf(filter) >= 0))
     .filter(c => !search || [c.naam, c.wijk, c.contact, c.omschrijving].some(v => v && v.toLowerCase().includes(search.toLowerCase())));
   return (
     <>
@@ -3468,7 +3522,9 @@ function ClubjesList({ onNav, onEdit, profile }) {
                     </div>
                   </div>
                 </td>
-                <td>{c.categorie}</td>
+                <td>{c.categorie}{Array.isArray(c.extra_categorieen) && c.extra_categorieen.length > 0 && (
+                  <div className="sub">+ {c.extra_categorieen.join(', ')}</div>
+                )}</td>
                 <td>{c.wijk}</td>
                 <td>{c.wanneer || tibWanneerTekst(c)}</td>
                 <td><div>{c.contact}</div><div className="sub">{c.email}</div></td>
@@ -3845,6 +3901,7 @@ function ClubjeEdit({ id, onBack }) {
   useTerugknop(onBack);
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
   const websiteKolom = useWebsiteKolom('clubjes');
+  const extraCatKolom = useExtraCatKolom('clubjes'); // meerdere categorieën (07-12)
   const item = id != null ? (DATA.clubjes.find(c => c.id === id) || null) : null;
   // Interne notitie (03-12)
   const notitiesAan = useNotitiesAan();
@@ -3876,6 +3933,7 @@ function ClubjeEdit({ id, onBack }) {
     plekken: null, aanmelden_tot: null,
     vraag_adres: false, vraag_telefoon: false, vraag_opmerking: true, extra_vragen: [],
     betaalmethodes: 'ideal,creditcard,banktransfer',
+    extra_categorieen: [],
   };
 
   const [fd, setFd] = React.useState(() => ({ ...leeg, ...(item || {}) }));
@@ -3916,6 +3974,9 @@ function ClubjeEdit({ id, onBack }) {
     if (betaalKolommen !== true) TIB_BETAAL_VELDEN.forEach(k => { delete toSave[k]; });
     // Website pas meesturen als de kolom bestaat.
     if (websiteKolom !== true) delete toSave.website;
+    // Extra categorieën: pas na sql/meerdere-categorieen.sql; nooit de hoofdcategorie dubbel.
+    if (extraCatKolom !== true) delete toSave.extra_categorieen;
+    else toSave.extra_categorieen = tibExtraCatsSchoon(toSave.extra_categorieen, toSave.categorie);
     const lijst = DATA.clubjes;
     setBezig(true);
     let gelukt = false;
@@ -4010,6 +4071,11 @@ function ClubjeEdit({ id, onBack }) {
                 <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
               </Field>
             </div>
+            {extraCatKolom === true && (
+              <Field label="Ook in deze categorieën" hint="Optioneel. Het item verschijnt dan ook onder deze categorieën op de website. Kleur en label komen van de hoofdcategorie hierboven. Een evenement? Vink Evenement/Festival aan.">
+                <ExtraCategorieen waarde={fd.extra_categorieen} hoofd={fd.categorie} onChange={v => up('extra_categorieen', v)} />
+              </Field>
+            )}
             <Field label="Korte omschrijving" hint="1 zin, gebruikt op kaarten en in zoekresultaten." kopieer={fd.omschrijving}>
               <input type="text" value={fd.omschrijving || ''} onChange={e => up('omschrijving', e.target.value)} />
             </Field>
@@ -4206,6 +4272,7 @@ function tibLegeInvoer() {
     plekken: null, aanmelden_tot: null,
     vraag_adres: false, vraag_telefoon: false, vraag_opmerking: true, extra_vragen: [],
     betaalmethodes: 'ideal,creditcard,banktransfer',
+    extra_categorieen: [],
   };
 }
 
@@ -4255,6 +4322,9 @@ function NieuwItemScherm({ onNav }) {
   const metIcoon = clubOfAct || heeft('voorzieningen');
   // Betalen meteen bij het aanmaken (04-12). Het blok werkt alleen als alle
   // aangevinkte tabbladen de betaalkolommen hebben.
+  const extraClubjes = useExtraCatKolom('clubjes');
+  const extraActiviteiten = useExtraCatKolom('activiteiten');
+  const extraCatNieuw = (!heeft('clubjes') || extraClubjes === true) && (!heeft('activiteiten') || extraActiviteiten === true);
   const betaalClubjes = useBetaalKolom('clubjes');
   const betaalActiviteiten = useBetaalKolom('activiteiten');
   const betaalKolommenNieuw = (heeft('clubjes') && betaalClubjes !== true) ? betaalClubjes
@@ -4320,11 +4390,13 @@ function NieuwItemScherm({ onNav }) {
       ...gedeeld,
       ...(websiteClubjes === true ? { website: leegNull(fd.website) } : {}),
       ...betaalVeldenVoor('clubjes'),
+      ...(extraClubjes === true ? { extra_categorieen: tibExtraCatsSchoon(fd.extra_categorieen, fd.categorie) } : {}),
     };
     if (soort === 'activiteiten') return {
       ...gedeeld, herhalend: fd.frequentie ? fd.frequentie !== 'eenmalig' : true,
       ...(websiteActiviteiten === true ? { website: leegNull(fd.website) } : {}),
       ...betaalVeldenVoor('activiteiten'),
+      ...(extraActiviteiten === true ? { extra_categorieen: tibExtraCatsSchoon(fd.extra_categorieen, fd.categorie) } : {}),
     };
     if (soort === 'nieuws') return {
       titel: naam, lead: kort, inhoud: lang, cat: fd.nieuws_label, auteur: fd.auteur,
@@ -4439,6 +4511,11 @@ function NieuwItemScherm({ onNav }) {
                   <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
                 </Field>
               </div>
+            )}
+            {clubOfAct && extraCatNieuw && (
+              <Field label="Ook in deze categorieën" hint="Optioneel. Het item verschijnt dan ook onder deze categorieën op de website. Een evenement? Vink Evenement/Festival aan.">
+                <ExtraCategorieen waarde={fd.extra_categorieen} hoofd={fd.categorie} onChange={v => up('extra_categorieen', v)} />
+              </Field>
             )}
             <Field label={heeft('nieuws') ? 'Korte omschrijving / intro' : 'Korte omschrijving'}
               hint="Eén zin. Staat op de kaartjes en in de lijsten." kopieer={fd.omschrijving}>
@@ -5463,6 +5540,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     ? ' (' + window._tibGebruikersNamen[itemProp.eigenaar_id] + ')' : '';
   const iconenLijst = useIconen(); // G13: lijst uit de opslagmap, incl. nieuw geüploade
   const websiteKolom = useWebsiteKolom('activiteiten');
+  const extraCatKolom = useExtraCatKolom('activiteiten'); // meerdere categorieën (07-12)
   const item = itemProp && itemProp.id != null ? itemProp : null;
   // Interne notitie (03-12)
   const notitiesAan = useNotitiesAan();
@@ -5487,6 +5565,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     plekken: null, aanmelden_tot: null,
     vraag_adres: false, vraag_telefoon: false, vraag_opmerking: true, extra_vragen: [],
     betaalmethodes: 'ideal,creditcard,banktransfer',
+    extra_categorieen: [],
   };
 
   const [fd, setFd] = React.useState(() => ({ ...leeg, ...(item || {}) }));
@@ -5527,6 +5606,9 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     if (planKolommen !== true) TIB_PLAN_VELDEN.forEach(k => { delete toSave[k]; });
     // Website pas meesturen als de kolom bestaat.
     if (websiteKolom !== true) delete toSave.website;
+    // Extra categorieën: pas na sql/meerdere-categorieen.sql; nooit de hoofdcategorie dubbel.
+    if (extraCatKolom !== true) delete toSave.extra_categorieen;
+    else toSave.extra_categorieen = tibExtraCatsSchoon(toSave.extra_categorieen, toSave.categorie);
     const lijst = DATA.activiteiten;
     setBezig(true);
     let gelukt = false;
@@ -5620,6 +5702,11 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
                 <WijkVeld value={fd.wijk} onChange={v => up('wijk', v)} />
               </Field>
             </div>
+            {extraCatKolom === true && (
+              <Field label="Ook in deze categorieën" hint="Optioneel. Het item verschijnt dan ook onder deze categorieën op de website. Kleur en label komen van de hoofdcategorie hierboven. Een evenement? Vink Evenement/Festival aan.">
+                <ExtraCategorieen waarde={fd.extra_categorieen} hoofd={fd.categorie} onChange={v => up('extra_categorieen', v)} />
+              </Field>
+            )}
             <Field label="Korte omschrijving" hint="1 zin, gebruikt op kaarten en in zoekresultaten." kopieer={fd.omschrijving}>
               <input type="text" value={fd.omschrijving || ''} onChange={e => up('omschrijving', e.target.value)} />
             </Field>
@@ -5827,7 +5914,7 @@ function ActiviteitenScreen() {
   );
   const rows = tibZichtbaarVoorMij(volleLijst)
     .filter(a => tab === 'alle' ? true : tab === 'concept' ? a.status === 'Concept' : a.status === 'Gepubliceerd')
-    .filter(a => filter === 'Alle' || a.categorie === filter)
+    .filter(a => filter === 'Alle' || a.categorie === filter || (Array.isArray(a.extra_categorieen) && a.extra_categorieen.indexOf(filter) >= 0))
     .filter(a => !search || [a.naam, a.categorie, a.waar, a.contact].some(v => v && v.toLowerCase().includes(search.toLowerCase())));
 
   if (editing !== null) {
@@ -5897,7 +5984,9 @@ function ActiviteitenScreen() {
                   </div>
                   <div className="strong">{a.naam}<EigenaarLabel rij={a} /><NotitieKnop notitie={notities[String(a.id)]} naam={a.naam} /></div>
                 </div></td>
-                <td>{a.categorie}</td>
+                <td>{a.categorie}{Array.isArray(a.extra_categorieen) && a.extra_categorieen.length > 0 && (
+                  <div className="sub">+ {a.extra_categorieen.join(', ')}</div>
+                )}</td>
                 <td>{a.wanneer || tibWanneerTekst(a)}</td>
                 <td>{a.waar}</td>
                 <td>{a.herhalend ? <Icon name="check" size={14} style={{ color: 'var(--accent-2)' }} /> : '—'}</td>
@@ -8984,6 +9073,16 @@ function CategoriesScreen() {
           .select('id');
         if (res.error) misluktMee = res.error.message;
         else meegenomen += (res.data || []).length;
+        // Ook als extra categorie (07-12). Bestaat die kolom nog niet, dan slaan we dit over.
+        const extra = await window.supabase.from(tabel).select('id, extra_categorieen')
+          .contains('extra_categorieen', [oudeNaam]);
+        if (!extra.error) {
+          for (const rij of (extra.data || [])) {
+            const nieuw = (rij.extra_categorieen || []).map(x => x === oudeNaam ? nieuweNaam : x);
+            const r2 = await window.supabase.from(tabel).update({ extra_categorieen: nieuw }).eq('id', rij.id);
+            if (r2.error) misluktMee = r2.error.message; else meegenomen += 1;
+          }
+        }
       }
     }
 
@@ -9022,7 +9121,10 @@ function CategoriesScreen() {
     for (const tabel of ['clubjes', 'activiteiten']) {
       const res = await window.supabase.from(tabel)
         .select('id', { count: 'exact', head: true }).eq('categorie', c.naam);
-      tellingen.push({ tabel, aantal: res.count || 0 });
+      // Ook items die hem als extra categorie hebben (07-12).
+      const extra = await window.supabase.from(tabel)
+        .select('id', { count: 'exact', head: true }).contains('extra_categorieen', [c.naam]);
+      tellingen.push({ tabel, aantal: (res.count || 0) + (extra.error ? 0 : (extra.count || 0)) });
     }
     const totaal = tellingen.reduce((s, t) => s + t.aantal, 0);
 
@@ -12141,6 +12243,8 @@ function __mapClubjesToDb(item) {
   ['betaald', 'prijs', 'servicekosten', 'max_personen', 'plekken', 'aanmelden_tot',
    'vraag_adres', 'vraag_telefoon', 'vraag_opmerking', 'betaalmethodes', 'extra_vragen'
   ].forEach(function(k) { if (item[k] !== undefined) mapped[k] = item[k]; });
+  // Meerdere categorieën (07-12): alleen als het scherm hem meegeeft.
+  if (item.extra_categorieen !== undefined) mapped.extra_categorieen = item.extra_categorieen;
   return mapped;
 }
 
@@ -12187,6 +12291,8 @@ function __mapActiviteitenToDb(item) {
   TIB_PLAN_VELDEN.forEach(function(k) { if (item[k] !== undefined) rij[k] = item[k] === '' ? null : item[k]; });
   // Website (03-12): het scherm laat hem weg zolang de kolom niet bestaat.
   if (item.website !== undefined) rij.website = item.website === '' ? null : item.website;
+  // Meerdere categorieën (07-12): alleen als het scherm hem meegeeft.
+  if (item.extra_categorieen !== undefined) rij.extra_categorieen = item.extra_categorieen;
   return rij;
 }
 
