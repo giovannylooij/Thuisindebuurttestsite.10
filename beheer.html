@@ -1169,7 +1169,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.303', datum: '07-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.304', datum: '08-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -3203,6 +3203,92 @@ function useExtraCatKolom(tabel) {
   }, [tabel]);
   return ok;
 }
+/* ===== Koppelen bewonersinitiatief en activiteit (08-12) =====
+   Alleen voor de redactie-assistent. Maakt die via Nieuw item tegelijk een
+   bewonersinitiatief en een activiteit aan, dan krijgen beide hetzelfde
+   koppel_id (sql/koppelen-initiatief-activiteit.sql). Past de assistent er
+   later één aan, dan gaan de gedeelde velden mee naar de andere. Status en
+   betalen blijven per item. Bij de superadmin en de redactie verandert niets. */
+let _tibKoppelKolom = null;
+function useKoppelKolom() {
+  const [ok, setOk] = React.useState(null);
+  React.useEffect(() => {
+    let levend = true;
+    if (!_tibKoppelKolom) {
+      _tibKoppelKolom = Promise.all(['clubjes', 'activiteiten'].map(t =>
+        Promise.resolve(window.supabase.from(t).select('koppel_id').limit(1)).then(({ error }) => !error).catch(() => false)
+      )).then(r => r[0] && r[1]);
+    }
+    _tibKoppelKolom.then(v => { if (levend) setOk(v); });
+    return () => { levend = false; };
+  }, []);
+  return ok;
+}
+const TIB_KOPPEL_VELDEN = ['naam', 'categorie', 'extra_categorieen', 'wijk', 'omschrijving', 'uitgebreide_omschrijving',
+  'voor_wie', 'wat', 'waar', 'wanneer', 'kosten', 'contact', 'email', 'telefoon', 'contact_zichtbaar',
+  'adres', 'lat', 'lng', 'icoon_url', 'icoon_label', 'foto_url', 'foto_alt', 'website',
+  'startdatum', 'frequentie', 'maand_weken', 'tot_datum', 'begintijd', 'eindtijd'];
+function tibKoppelAnder(tabel) { return tabel === 'clubjes' ? 'activiteiten' : 'clubjes'; }
+function tibKoppelPartner(tabel, item) {
+  if (!tibIsAssistent() || !item || !item.koppel_id) return null;
+  const ander = tibKoppelAnder(tabel);
+  return (DATA[ander] || []).find(x => x.koppel_id === item.koppel_id) || null;
+}
+// Werkt het gekoppelde item bij na het opslaan. Geeft { ander, bijgewerkt, overgeslagen } of null.
+async function tibKoppelBijwerken(tabel, opgeslagen) {
+  if (!tibIsAssistent() || !opgeslagen || !opgeslagen.koppel_id) return null;
+  const ander = tibKoppelAnder(tabel);
+  const db = __DB_VERTALING[tabel] ? __DB_VERTALING[tabel](opgeslagen) : opgeslagen;
+  const { data: rijen, error } = await window.supabase.from(ander).select('*').eq('koppel_id', opgeslagen.koppel_id);
+  if (error || !Array.isArray(rijen) || !rijen.length) return null;
+  const mijn = tibMijnGebruikerId();
+  let bijgewerkt = 0, overgeslagen = 0;
+  for (const oud of rijen) {
+    // Alleen eigen items: een overgedragen item hoort bij de redactie.
+    if (oud.eigenaar_id !== mijn) { overgeslagen++; continue; }
+    const wijziging = {};
+    TIB_KOPPEL_VELDEN.forEach(k => {
+      if (db[k] === undefined || !(k in oud)) return;
+      if (JSON.stringify(db[k]) !== JSON.stringify(oud[k])) wijziging[k] = db[k];
+    });
+    if (wijziging.categorie !== undefined || wijziging.extra_categorieen !== undefined) {
+      if ('extra_categorieen' in oud) wijziging.extra_categorieen = tibExtraCatsSchoon(db.extra_categorieen !== undefined ? db.extra_categorieen : oud.extra_categorieen, db.categorie || oud.categorie);
+    }
+    // Activiteiten hebben ook 'herhalend'; zelfde regel als bij Nieuw item.
+    if (ander === 'activiteiten' && wijziging.frequentie !== undefined && 'herhalend' in oud) {
+      wijziging.herhalend = wijziging.frequentie ? wijziging.frequentie !== 'eenmalig' : true;
+    }
+    if (!Object.keys(wijziging).length) continue;
+    const { data: na, error: fout } = await window.supabase.from(ander).update(wijziging).eq('id', oud.id).select('id');
+    if (fout || !Array.isArray(na) || !na.length) { overgeslagen++; continue; }
+    bijgewerkt++;
+    const lijst = DATA[ander] || [];
+    const idx = lijst.findIndex(x => x.id === oud.id);
+    if (idx >= 0) lijst[idx] = { ...lijst[idx], ...wijziging };
+    window.__logWijziging && window.__logWijziging({
+      tabel: ander, rij_id: oud.id, titel: wijziging.naam || oud.naam, soort: 'aangepast',
+      velden: tibLogVerschillen(oud, { ...oud, ...wijziging }, ander)
+    });
+  }
+  return { ander, bijgewerkt, overgeslagen };
+}
+function tibKoppelMelding(uitslag) {
+  if (!uitslag || !window.__showToast) return;
+  const wat = uitslag.ander === 'activiteiten' ? 'De gekoppelde activiteit' : 'Het gekoppelde bewonersinitiatief';
+  if (uitslag.bijgewerkt) setTimeout(() => window.__showToast(wat + ' is ook bijgewerkt.'), 1600);
+  else if (uitslag.overgeslagen) setTimeout(() => window.__showToast(wat + ' is niet meer van u en is niet aangepast.'), 1600);
+}
+function KoppelHint({ tabel, item }) {
+  const partner = tibKoppelPartner(tabel, item);
+  if (!partner) return null;
+  const soort = tabel === 'clubjes' ? 'de activiteit' : 'het bewonersinitiatief';
+  return (
+    <HintCard icon="info">
+      Gekoppeld aan {soort} "{partner.naam}". Naam, teksten, categorieën, wijk, adres, contact,
+      tijden, foto en website worden bij opslaan daar ook aangepast. Status en betalen stelt u per item in.
+    </HintCard>
+  );
+}
 function tibExtraCatsSchoon(lijst, hoofd) {
   const gezien = {};
   return (Array.isArray(lijst) ? lijst : []).map(x => String(x || '').trim())
@@ -4003,6 +4089,8 @@ function ClubjeEdit({ id, onBack }) {
     if (gelukt && notitiesAan === true && notitie !== notitieOud.current) {
       if (await tibNotitieBewaren('clubjes', rijId, notitie)) notitieOud.current = notitie;
     }
+    // Gekoppeld item meenemen (08-12, alleen redactie-assistent).
+    if (gelukt && bestaat) tibKoppelMelding(await tibKoppelBijwerken('clubjes', toSave));
     setBezig(false);
     if (gelukt) window.__syncToSite && window.__syncToSite();
     return gelukt;
@@ -4028,6 +4116,7 @@ function ClubjeEdit({ id, onBack }) {
         title={fd.naam || 'Nieuw bewonersinitiatief'}
         sub={<><a href="#" onClick={e => { e.preventDefault(); onBack(); }} style={{ color: 'var(--accent-2)' }}>← Terug naar {tibIsAssistent() ? 'Mijn items' : 'bewonersinitiatieven'}</a></>}
       />
+      <KoppelHint tabel="clubjes" item={fd} />
       {!magBewerken && (
         <HintCard icon="info">
           Dit item is aangemaakt door een redactie-assistent{eigenaarTekst}. U kunt het bekijken,
@@ -4325,6 +4414,9 @@ function NieuwItemScherm({ onNav }) {
   const extraClubjes = useExtraCatKolom('clubjes');
   const extraActiviteiten = useExtraCatKolom('activiteiten');
   const extraCatNieuw = (!heeft('clubjes') || extraClubjes === true) && (!heeft('activiteiten') || extraActiviteiten === true);
+  // Bewonersinitiatief + activiteit tegelijk: aan elkaar koppelen (08-12).
+  const koppelKolom = useKoppelKolom();
+  const wordtGekoppeld = koppelKolom === true && heeft('clubjes') && heeft('activiteiten');
   const betaalClubjes = useBetaalKolom('clubjes');
   const betaalActiviteiten = useBetaalKolom('activiteiten');
   const betaalKolommenNieuw = (heeft('clubjes') && betaalClubjes !== true) ? betaalClubjes
@@ -4434,8 +4526,13 @@ function NieuwItemScherm({ onNav }) {
     }
     setBezig(true);
     const resultaten = [];
+    const koppelId = wordtGekoppeld
+      ? ((window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+        : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)))
+      : null;
     for (const soort of gekozen) {
       const rij = rijVoor(soort.id, publiceer);
+      if (koppelId && (soort.id === 'clubjes' || soort.id === 'activiteiten')) rij.koppel_id = koppelId;
       const gemaakt = await window.__supabaseInsert(soort.id, rij);
       if (gemaakt) {
         // De bewerkschermen zoeken hun item in DATA; zet het er meteen in.
@@ -4473,7 +4570,9 @@ function NieuwItemScherm({ onNav }) {
           <div className="form-section">
             {/* Was "Wat is het?" (bevinding schoonvader, 03-12). */}
             <h3>In welk tabblad moet het getoond worden?</h3>
-            <div className="sec-sub">Elk vinkje wordt een eigen item op de site in de juiste rubriek. Het item is in te voeren in één totaalscherm.<br />Na opslaan zijn de items in de rubrieken separaat aan te passen.</div>
+            <div className="sec-sub">Elk vinkje wordt een eigen item op de site in de juiste rubriek. Het item is in te voeren in één totaalscherm.<br />{wordtGekoppeld
+              ? 'Bewonersinitiatief en activiteit blijven aan elkaar gekoppeld: past u er later één aan, dan gaat de andere mee. Status en betalen stelt u per item in.'
+              : 'Na opslaan zijn de items in de rubrieken separaat aan te passen.'}</div>
             <div className="soort-keuze">
               {TIB_SOORTEN.map(x => (
                 <label key={x.id} className={'soort-vak' + (soorten[x.id] ? ' aan' : '')}>
@@ -5635,6 +5734,8 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
     if (gelukt && notitiesAan === true && notitie !== notitieOud.current) {
       if (await tibNotitieBewaren('activiteiten', rijId, notitie)) notitieOud.current = notitie;
     }
+    // Gekoppeld item meenemen (08-12, alleen redactie-assistent).
+    if (gelukt && bestaat) tibKoppelMelding(await tibKoppelBijwerken('activiteiten', toSave));
     setBezig(false);
     if (gelukt) window.__syncToSite && window.__syncToSite();
     return gelukt;
@@ -5660,6 +5761,7 @@ function ActiviteitEdit({ item: itemProp, onBack }) {
         title={fd.naam || 'Nieuwe activiteit'}
         sub={<><a href="#" onClick={e => { e.preventDefault(); onBack(); }} style={{ color: 'var(--accent-2)' }}>← Terug naar {tibIsAssistent() ? 'Mijn items' : 'activiteiten'}</a></>}
       />
+      <KoppelHint tabel="activiteiten" item={fd} />
       {!magBewerken && (
         <HintCard icon="info">
           Dit item is aangemaakt door een redactie-assistent{eigenaarTekst}. U kunt het bekijken,
@@ -12245,6 +12347,8 @@ function __mapClubjesToDb(item) {
   ].forEach(function(k) { if (item[k] !== undefined) mapped[k] = item[k]; });
   // Meerdere categorieën (07-12): alleen als het scherm hem meegeeft.
   if (item.extra_categorieen !== undefined) mapped.extra_categorieen = item.extra_categorieen;
+  // Koppeling met een activiteit (08-12): alleen als de rij hem heeft.
+  if (item.koppel_id !== undefined) mapped.koppel_id = item.koppel_id;
   return mapped;
 }
 
@@ -12293,6 +12397,8 @@ function __mapActiviteitenToDb(item) {
   if (item.website !== undefined) rij.website = item.website === '' ? null : item.website;
   // Meerdere categorieën (07-12): alleen als het scherm hem meegeeft.
   if (item.extra_categorieen !== undefined) rij.extra_categorieen = item.extra_categorieen;
+  // Koppeling met een bewonersinitiatief (08-12): alleen als de rij hem heeft.
+  if (item.koppel_id !== undefined) rij.koppel_id = item.koppel_id;
   return rij;
 }
 

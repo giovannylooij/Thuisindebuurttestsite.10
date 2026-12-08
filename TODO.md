@@ -11,8 +11,13 @@
 
 **Eerst beslissen (Margareth / schoonvader / Giovanny)**
 - [ ] **Eén item in meerdere tabbladen** in plaats van losse kopieën (bevinding schoonvader).
-      Keuzes: koppelen (advies) of één tabel; meerdere categorieën met één hoofdcategorie;
-      gelijke kleuren in alle tabbladen; evenementen als soort; Buurtatlas als hoofdscherm.
+      Keuzes: Buurtatlas als hoofdscherm.
+      *Besloten (08-12, Giovanny):* koppelen, alleen bij de redactie-assistent. Gebouwd en lokaal
+      getest; SQL gedraaid 08-12 (gaf 2), live gezet.
+      *Al gedaan (07-12, live in 1.0.303):* meerdere categorieën met één hoofdcategorie
+      ("Ook in deze categorieën"), evenementen als categorie "Evenement/Festival" met filter
+      in agenda, Buurtatlas en zoeken. *Besloten (08-12, Giovanny):* weekagenda blijft
+      oranje/paars per rubriek; voorzieningen houden hun eigen soorten.
 - [ ] Database opschonen, alleen met ja per item: functie `tib_diagnose`, dubbel boek
       Herman Koch, oude testbestelling boek van 13-11.
 
