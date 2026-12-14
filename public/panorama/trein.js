@@ -200,33 +200,49 @@
     );
     if (!zichtbaar || opTrein) rit.pause();
     rit.onfinish = function () { wacht = setTimeout(rijd, PAUZE); };
-    planVos(van, naar, (van - naar) / SNELHEID * 1000);
+    planVos();
   }
 
   /* ── Vosje in de cockpit (idee Gio, 14-12) ──
-     Elke rit komt het vosje ongeveer 2 seconden omhoog, op een moment dat de
-     cockpit goed in beeld is, knikt even en zakt weer weg. */
-  var vosMoment = null, vosBezig = false;
-  function planVos(van, naar, duur) {
-    vosMoment = null;
-    var tw = treinBreedte(), bw = vak.clientWidth;
-    var doel = bw * (0.2 + Math.random() * 0.45);              // waar de cockpit dan op het scherm is
-    var pos = doel - tw * COCKPIT.x[0] / BEELD_B;
-    vosMoment = Math.max(0, Math.min(duur, (van - pos) / (van - naar) * duur));
+     Elke rit: zodra de cockpit rechts helemaal in beeld is komt het vosje
+     omhoog, knikt even, en het zakt weer weg net voordat de cockpit achter het
+     witte vlak ("Ken je buurt, voel je thuis") verdwijnt. Ligt dat vlak niet
+     over de trein (telefoon: trein in eigen strook), dan zakt het vosje weg
+     voordat de cockpit links uit beeld rijdt. */
+  var vosFase = 0, vosKnik = null;   // 0 = wacht, 1 = boven, 2 = klaar voor deze rit
+  function planVos() { vosFase = 0; vosNaarBeneden(); }
+  function vosNaarBeneden() { clearTimeout(vosKnik); vos.classList.remove('kijkt', 'knik'); }
+  function kaartRand(baanRect) {
+    var kaart = document.querySelector('section.hero .hero-grid > div:first-child');
+    if (!kaart) return baanRect.left;
+    var k = kaart.getBoundingClientRect();
+    var overlapt = k.bottom > baanRect.top + 10 && k.top < baanRect.bottom && k.width > 0;
+    return overlapt ? k.right : baanRect.left;
   }
-  function kijk() {
-    if (vosBezig) return;
-    vosBezig = true;
-    vos.classList.add('kijkt');
-    setTimeout(function () { vos.classList.add('knik'); }, 1000);
-    setTimeout(function () { vos.classList.remove('knik'); }, 1800);
-    setTimeout(function () { vos.classList.remove('kijkt'); vosBezig = false; }, 2700);
-  }
-  window.__tibVos = kijk;   // voor het testen
+  window.__tibVos = function () { vos.classList.toggle('kijkt'); };   // voor het testen
   setInterval(function () {
-    if (vosMoment === null || !rit || rit.playState !== 'running') return;
-    if (rit.currentTime >= vosMoment) { vosMoment = null; kijk(); }
-  }, 150);
+    if (stil || !rit || rit.playState === 'idle' || vosFase === 2) return;
+    var t = trein.getBoundingClientRect(), b = baan.getBoundingClientRect();
+    if (!t.width) return;
+    var cx = t.left + t.width * COCKPIT.x[0] / BEELD_B;
+    var cw = t.width * (COCKPIT.x[1] - COCKPIT.x[0]) / BEELD_B;
+    var grens = kaartRand(b);
+    // Het zakken duurt even; de trein rijdt intussen door. Daarom ruim op tijd.
+    var omlaag = grens + 110;
+    if (vosFase === 0 && cx + cw < b.right - 20 && cx > omlaag + 60) {
+      vosFase = 1;
+      vos.classList.add('kijkt');
+      vosKnik = setTimeout(function () {
+        vos.classList.add('knik');
+        vosKnik = setTimeout(function () { vos.classList.remove('knik'); }, 800);
+      }, 1200);
+    } else if (vosFase === 1 && cx < omlaag) {
+      vosFase = 2;
+      vosNaarBeneden();
+    } else if (vosFase === 0 && cx < omlaag) {
+      vosFase = 2;   // te laat in beeld gekomen (bv. smal scherm): deze rit niet
+    }
+  }, 100);
   // Stilstaan zolang je met de muis of het toetsenbord op het treintje zit,
   // zodat je rustig kunt klikken; en niet rijden als hij buiten beeld is.
   function bijwerken() { if (rit && rit.playState !== 'finished') { if (zichtbaar && !opTrein) rit.play(); else rit.pause(); } }
