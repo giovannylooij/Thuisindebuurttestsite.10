@@ -204,12 +204,11 @@
   }
 
   /* ── Vosje in de cockpit (idee Gio, 14-12) ──
-     Niet elke rit: ongeveer twee op de drie keer komt het vosje even omhoog,
-     op een moment dat de cockpit goed in beeld is, knikt en zakt weer weg. */
+     Elke rit komt het vosje ongeveer 2 seconden omhoog, op een moment dat de
+     cockpit goed in beeld is, knikt even en zakt weer weg. */
   var vosMoment = null, vosBezig = false;
   function planVos(van, naar, duur) {
     vosMoment = null;
-    if (Math.random() > 0.65) return;
     var tw = treinBreedte(), bw = vak.clientWidth;
     var doel = bw * (0.2 + Math.random() * 0.45);              // waar de cockpit dan op het scherm is
     var pos = doel - tw * COCKPIT.x[0] / BEELD_B;
@@ -219,9 +218,9 @@
     if (vosBezig) return;
     vosBezig = true;
     vos.classList.add('kijkt');
-    setTimeout(function () { vos.classList.add('knik'); }, 1300);
-    setTimeout(function () { vos.classList.remove('knik'); }, 2300);
-    setTimeout(function () { vos.classList.remove('kijkt'); vosBezig = false; }, 3400);
+    setTimeout(function () { vos.classList.add('knik'); }, 1000);
+    setTimeout(function () { vos.classList.remove('knik'); }, 1800);
+    setTimeout(function () { vos.classList.remove('kijkt'); vosBezig = false; }, 2700);
   }
   window.__tibVos = kijk;   // voor het testen
   setInterval(function () {

@@ -60,13 +60,13 @@
     '}',
 
     /* vliegtuigje met Luxsoft-sleepbanner door de lucht */
-    '.tibvlieg { position: absolute; left: 0; top: 12%; z-index: 2; width: clamp(220px, 28vw, 440px); display: block;',
+    '.tibvlieg { position: absolute; left: 0; top: 8%; z-index: 2; width: clamp(180px, 22vw, 340px); display: block;',
     '  will-change: transform; border-radius: 10px; }',
     '.tibvlieg img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none;',
     '  filter: drop-shadow(0 8px 10px rgba(20,40,70,.16)); animation: tibvlieg-dein 4.6s ease-in-out infinite; }',
     '@keyframes tibvlieg-dein { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-7px) rotate(-.7deg); } }',
     '.tibvlieg:focus-visible { outline: 3px solid #e8792b; outline-offset: 4px; }',
-    '@media (max-width: 600px) { .tibvlieg { top: 18%; width: 190px; } }',
+    '@media (max-width: 600px) { .tibvlieg { top: 15%; width: 160px; } }',
     '@media (prefers-reduced-motion: reduce) { .tibvlieg img { animation: none; } }',
   ].join('\n');
 
