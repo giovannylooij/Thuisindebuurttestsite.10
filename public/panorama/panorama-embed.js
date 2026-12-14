@@ -6,7 +6,7 @@
 (function () {
   function TibPanorama(houder, bron, opties) {
     opties = opties || {};
-    var SNELHEID = opties.snelheid || 18;   // beeldpixels per seconde
+    var SNELHEID = opties.snelheid != null ? opties.snelheid : 18;   // beeldpixels per seconde
     var NAAD = opties.naad || 0.08;          // overloop einde -> begin, deel van de breedte
     var KIJKHOEK = opties.kijkhoek || 50;    // hoe 'rond' het voelt
     var GEVOEL = 1.2;
@@ -52,7 +52,9 @@
     var U = {};
     ['beeld','maat','verschuif','tanHalf','pxPerRad','naad','vSchaal'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
 
-    var bw = 1, bh = 1, schaal = 1, pos = 0, vaart = 0, richting = 1, klaar = false, zichtbaar = true;
+    // richting 1: het landschap schuift naar links; -1: naar rechts
+    var bw = 1, bh = 1, schaal = 1, pos = 0, vaart = 0, richting = opties.richting === -1 ? -1 : 1, klaar = false, zichtbaar = true;
+    var vast = false;   // even stilhouden (bv. zolang de muis op het treintje staat), los van de pauzeknop
     var speelt = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
     var sleep = null;
 
@@ -109,7 +111,7 @@
       var dt = Math.min((nu - vorige) / 1000, 0.1); vorige = nu;
       if (klaar && zichtbaar) {
         if (!sleep) {
-          var doel = speelt ? SNELHEID * richting : 0;
+          var doel = speelt && !vast ? SNELHEID * richting : 0;
           vaart += (doel - vaart) * (1 - Math.exp(-dt / GEVOEL * 2.5));
           pos += vaart * dt;
         }
@@ -151,7 +153,7 @@
       gl.uniform1i(U.beeld, 0);
       maat();
       pos = bw * (opties.start != null ? opties.start : 0.45);
-      vaart = speelt ? SNELHEID : 0;
+      vaart = speelt ? SNELHEID * richting : 0;
       zetKnop(); klaar = true;
       houder.classList.add('klaar');
     };
@@ -161,7 +163,12 @@
     requestAnimationFrame(stap);
 
     return { get pos() { return pos; }, set pos(w) { pos = w; vaart = 0; }, get speelt() { return speelt; },
-             pauze: function (aan) { speelt = !aan; zetKnop(); } };
+             pauze: function (aan) { speelt = !aan; zetKnop(); },
+             houdVast: function (aan) { vast = !!aan; },
+             instel: function (o) {
+               if (o.snelheid != null) SNELHEID = Math.max(0, Number(o.snelheid) || 0);
+               if (o.richting === 1 || o.richting === -1) richting = o.richting;
+             } };
   }
   window.TibPanorama = TibPanorama;
 })();

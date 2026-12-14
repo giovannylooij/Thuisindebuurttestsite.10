@@ -1,13 +1,13 @@
 # To-do & stand van zaken — Thuis in de Buurt
 
-*Bijgewerkt: 4 december 2026*
+*Bijgewerkt: 14 december 2026*
 
 ## ✅ Openstaand — stand 4 december 2026
 
 **Kan Claude meteen doen**
 - [ ] Facebook-link op de site nakijken.
 - [ ] `VOLGENDE-GESPREK.md` bijwerken (verouderd).
-- [ ] Optioneel: één proefbetaling voor een activiteit (boek en bewonersinitiatief zijn al getest).
+- [x] Proefbetaling activiteit gedaan (14-12, testsleutel, TIB-AJ7B6EKPMFX3).
 
 **Eerst beslissen (Margareth / schoonvader / Giovanny)**
 - [ ] **Eén item in meerdere tabbladen** in plaats van losse kopieën (bevinding schoonvader).
@@ -22,8 +22,10 @@
       Herman Koch, oude testbestelling boek van 13-11.
 
 **Ligt bij Giovanny / Thuis in de Buurt**
-- [ ] Mollie live: eigen account (KvK, bankrekening, websiteprofiel thuisindebuurt.nl),
-      live sleutel als secret `MOLLIE_API_KEY`, schakelaar aan (zie sectie Betalen hieronder).
+- [x] Mollie live (14-12): via Armando's Mollie-account, profiel "ThuisindeBuurt",
+      live sleutel staat erin, schakelaar aan. Echte proefbetaling bewust overgeslagen
+      (keuze Giovanny); bij de eerste echte betaling nakijken: CMS op betaald, mail
+      binnen, bedrag bij Armando in Mollie.
 - [ ] Donorbox: uitbetaling naar de juiste rekening (stond op "Livingstone").
 - [ ] thuisindebuurt.org doorsturen naar .nl (Hostnet, domeininstellingen).
 - [ ] Foto Parklunch uit de Dropbox van TiB aanleveren.
@@ -65,7 +67,7 @@ loopt mee, verwijderen wordt geblokkeerd zolang een categorie in gebruik is).
 
 ---
 
-## 💳 Betalen via Mollie — stand 04-12-2026: gebouwd én getest, wacht op eigen account
+## 💳 Betalen via Mollie — stand 14-12-2026: LIVE
 
 Alles is gebouwd. Er gaat niets aan voor bezoekers tot de schakelaar om gaat.
 Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
@@ -97,13 +99,14 @@ Wat er nog ontbreekt ligt bij Thuis in de Buurt / Giovanny.
        `npx supabase@latest functions deploy betaling --remote=bxklumejqczcmhrpzstt --yes`
        `npx supabase@latest functions deploy betaling-webhook --no-verify-jwt --remote=bxklumejqczcmhrpzstt --yes`
 3. [x] Mail: `RESEND_API_KEY` als secret (Giovanny).
-4. [x] Getest met de testsleutel (boek + bewonersinitiatief). Activiteit werkt via
-       dezelfde route; eventueel nog één proef.
-5. [ ] Eigen Mollie-account voor Thuis in de Buurt (KvK, bankrekening,
-       websiteprofiel thuisindebuurt.nl). Nu staat "Nexa Onderhoudsbedrijf"
-       op de betaalpagina.
-6. [ ] Live sleutel als secret `MOLLIE_API_KEY` (Giovanny zelf).
-7. [ ] Schakelaar aan:
+4. [x] Getest met de testsleutel (boek + bewonersinitiatief, 04-12). Op 14-12
+       opnieuw met de sleutel van het nieuwe profiel: boek (TIB-9U6KU9P2CLKY) en
+       betaalde activiteit (TIB-AJ7B6EKPMFX3), beide betaald en in het CMS.
+5. [x] Mollie-profiel "ThuisindeBuurt" via Armando (Livingstone). De betaalpagina
+       toont nu ThuisindeBuurt in plaats van Nexa Onderhoudsbedrijf.
+6. [x] Live sleutel als secret `MOLLIE_API_KEY` (Giovanny zelf, 14-12).
+7. [x] Schakelaar aan (14-12), live gecontroleerd: knop "Verder naar betalen" op de
+       boekpagina, server laat betalingen toe:
        `update pagina_teksten set tekst = 'aan' where pagina = 'instellingen' and sleutel = 'online_betalen';`
        en live controleren.
 

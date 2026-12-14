@@ -3,7 +3,10 @@
    landschap ziet; het witte tekstblok van de hero ligt ervóór.
    Op elk karretje staat een willekeurige activiteit, bewonersinitiatief of
    voorziening uit het CMS; het dakbordje krijgt de kleur van de categorie.
-   Rijdt van rechts naar links, wacht even en komt dan met nieuwe karretjes terug.
+   Rijdt standaard van links naar rechts, tegen het landschap in (feedback 14-12),
+   wacht even en komt dan met nieuwe karretjes terug.
+   Snelheid, richting, pauze en het vosje stel je in bovenaan home-panorama.js
+   (window.TIB_PANO) of met ?afstellen=1 achter het adres.
    Live sinds 14-12-2026; proefversie: ideeen/panorama-scheveningen/trein.js */
 (function () {
   var BEELD = '/public/panorama/treintje.webp';   // ramen en cockpit doorzichtig
@@ -22,8 +25,12 @@
     { dak: [1775, 2097], zij: [1822, 2053] }
   ];
   var DAK_Y = [18, 42], ZIJ_Y = [191, 239];
-  var SNELHEID = 110;   // beeldpunten per seconde op het scherm
-  var PAUZE = 3500;     // zo lang is het leeg voordat hij terugkomt
+  // Instellingen staan in window.TIB_PANO (home-panorama.js); dit zijn de terugvalwaarden.
+  function I(deel) { return (window.TIB_PANO && window.TIB_PANO[deel]) || {}; }
+  function getal(w, standaard) { var n = Number(w); return w === '' || w == null || isNaN(n) ? standaard : n; }
+  function snelheid() { return Math.max(10, getal(I('trein').snelheid, 110)); }
+  function pauze() { return Math.max(0, getal(I('trein').pauze, 3.5)) * 1000; }
+  function naarRechts() { return I('trein').richting !== 'links'; }
 
   var CAT_KLEUREN = ['#1a73e8', '#8e44d6', '#1faa59', '#f57c00', '#e53935', '#9c7a4a'];
   var VZ_KLEUREN = {
@@ -58,6 +65,8 @@
     '  transition: transform .7s cubic-bezier(.3, 1.4, .5, 1); }',
     '.tibtrein-vos.kijkt img { transform: translateY(6%); }',
     '.tibtrein-vos.kijkt.knik img { transform: translateY(6%) rotate(-7deg); transition-duration: .5s; }',
+    /* naar rechts rijden: plaatje en vosje gespiegeld (cockpit vooraan rechts), de bordjes niet */
+    '.tibtrein-trein.spiegel > img, .tibtrein-trein.spiegel .tibtrein-vos { transform: scaleX(-1); }',
     /* zachte schaduw onder de wielen */
     '.tibtrein-trein::after { content: ""; position: absolute; left: 1%; right: 1%; bottom: -1.2%; height: 3.5%; z-index: -1;',
     '  background: radial-gradient(closest-side, rgba(20,30,40,.18), rgba(20,30,40,0)); }',
@@ -80,7 +89,6 @@
   var img = document.createElement('img'); img.src = BEELD; img.alt = ''; img.decoding = 'async';
   trein.appendChild(img);
   var vos = document.createElement('div'); vos.className = 'tibtrein-vos';
-  vos.style.left = pct(COCKPIT.x[0], BEELD_B); vos.style.width = pct(COCKPIT.x[1] - COCKPIT.x[0], BEELD_B);
   vos.style.top = pct(COCKPIT.y[0], BEELD_H); vos.style.height = pct(COCKPIT.y[1] - COCKPIT.y[0], BEELD_H);
   var vosImg = document.createElement('img'); vosImg.src = VOS; vosImg.alt = ''; vosImg.decoding = 'async';
   vos.appendChild(vosImg); trein.appendChild(vos);
@@ -88,16 +96,33 @@
   KARREN.forEach(function (k) {
     var dak = document.createElement('div'); dak.className = 'tibtrein-dak';
     // iets ruimer dan het crème vlak, zodat er geen randje crème doorheen komt
-    dak.style.left = pct(k.dak[0] - 3, BEELD_B); dak.style.width = pct(k.dak[1] - k.dak[0] + 6, BEELD_B);
     dak.style.top = pct(DAK_Y[0] - 3, BEELD_H); dak.style.height = pct(DAK_Y[1] - DAK_Y[0] + 6, BEELD_H);
     var zij = document.createElement('a'); zij.className = 'tibtrein-zij';
-    zij.style.left = pct(k.zij[0], BEELD_B); zij.style.width = pct(k.zij[1] - k.zij[0], BEELD_B);
     zij.style.top = pct(ZIJ_Y[0], BEELD_H); zij.style.height = pct(ZIJ_Y[1] - ZIJ_Y[0], BEELD_H);
     zij.appendChild(document.createElement('span'));
     trein.appendChild(dak); trein.appendChild(zij);
     daken.push(dak); zijkanten.push(zij);
   });
   baan.appendChild(trein); vak.appendChild(baan);
+
+  // Links en breedte in het plaatje; bij spiegelen gerekend vanaf de andere kant.
+  var gespiegeld = null;
+  function zetX(el, x0, x1, ruim) {
+    ruim = ruim || 0;
+    var links = gespiegeld ? BEELD_B - x1 : x0;
+    el.style.left = pct(links - ruim, BEELD_B); el.style.width = pct(x1 - x0 + 2 * ruim, BEELD_B);
+  }
+  function legUit(spiegel) {
+    if (gespiegeld === spiegel) return;
+    gespiegeld = spiegel;
+    trein.classList.toggle('spiegel', spiegel);
+    zetX(vos, COCKPIT.x[0], COCKPIT.x[1]);
+    KARREN.forEach(function (k, i) {
+      zetX(daken[i], k.dak[0], k.dak[1], 3);   // iets ruimer dan het crème vlak
+      zetX(zijkanten[i], k.zij[0], k.zij[1]);
+    });
+  }
+  legUit(naarRechts());
 
   /* ── Gegevens uit het CMS ── */
   var pot = { activiteit: [], clubje: [], voorziening: [] };
@@ -191,26 +216,40 @@
 
   function rijd() {
     clearTimeout(wacht);
+    var rechts = naarRechts();
+    legUit(rechts);
     zetMaat(); vul();
     if (stil) { trein.style.transform = 'translateX(' + Math.max(0, (vak.clientWidth - treinBreedte()) / 2) + 'px)'; vos.classList.add('kijkt'); return; }
-    var van = vak.clientWidth, naar = -treinBreedte();
+    var w = treinBreedte(), bw = vak.clientWidth;
+    var van = rechts ? -w : bw, naar = rechts ? bw : -w;
     rit = trein.animate(
       [{ transform: 'translateX(' + van + 'px)' }, { transform: 'translateX(' + naar + 'px)' }],
-      { duration: (van - naar) / SNELHEID * 1000, easing: 'linear', fill: 'both' }
+      { duration: Math.abs(naar - van) / snelheid() * 1000, easing: 'linear', fill: 'both' }
     );
-    if (!zichtbaar || opTrein) rit.pause();
-    rit.onfinish = function () { wacht = setTimeout(rijd, PAUZE); };
+    if (!zichtbaar || (opTrein && I('trein').stopOpMuis !== false)) rit.pause();
+    rit.onfinish = function () { wacht = setTimeout(rijd, pauze()); };
     planVos();
   }
+  // voor het afstelpaneel: meteen opnieuw beginnen met de nieuwe instellingen
+  window.__tibTrein = { herstart: function () { if (rit) { rit.onfinish = null; rit.cancel(); } if (gestart) rijd(); } };
 
-  /* ── Vosje in de cockpit (idee Gio, 14-12) ──
-     Elke rit: zodra de cockpit rechts helemaal in beeld is komt het vosje
-     omhoog, knikt even, en het zakt weer weg net voordat de cockpit achter het
-     witte vlak ("Ken je buurt, voel je thuis") verdwijnt. Ligt dat vlak niet
-     over de trein (telefoon: trein in eigen strook), dan zakt het vosje weg
-     voordat de cockpit links uit beeld rijdt. */
-  var vosFase = 0, vosKnik = null;   // 0 = wacht, 1 = boven, 2 = klaar voor deze rit
-  function planVos() { vosFase = 0; vosNaarBeneden(); }
+  /* ── Vosje in de cockpit (idee Gio, 14-12; spannender gemaakt 14-12) ──
+     De cockpit moet eerst vrij in beeld zijn: helemaal rechts van het witte
+     vlak ("Ken je buurt, voel je thuis") en helemaal binnen de baan. Rijdt de
+     trein naar rechts, dan komt hij dus eerst onder dat vlak vandaan. Daarna
+     wacht het vosje even (vosje.wacht), komt omhoog, knikt, en zakt na
+     vosje.duur weer weg — of eerder als de cockpit bijna uit het vrije stuk
+     rijdt. Op de telefoon ligt het vlak niet over de trein; dan telt de hele
+     baan. Hoe vaak: vosje.hoeVaak (elke zoveelste rit) en vosje.kans.
+     Tijd telt alleen zolang de trein rijdt (niet als hij onder de muis stilstaat). */
+  var vosFase = 0, vosTijd = 0, vosKnik = null, ritTeller = 0, vosDezeRit = true;   // fase 0 = wacht, 1 = boven, 2 = klaar
+  function planVos() {
+    ritTeller++;
+    var v = I('vosje');
+    var n = Math.max(1, Math.round(getal(v.hoeVaak, 1)));
+    vosDezeRit = (ritTeller - 1) % n === 0 && Math.random() < getal(v.kans, 1);
+    vosFase = 0; vosTijd = 0; vosNaarBeneden();
+  }
   function vosNaarBeneden() { clearTimeout(vosKnik); vos.classList.remove('kijkt', 'knik'); }
   function kaartRand(baanRect) {
     var kaart = document.querySelector('section.hero .hero-grid > div:first-child');
@@ -220,32 +259,45 @@
     return overlapt ? k.right : baanRect.left;
   }
   window.__tibVos = function () { vos.classList.toggle('kijkt'); };   // voor het testen
+  var TIK = 100;
   setInterval(function () {
-    if (stil || !rit || rit.playState === 'idle' || vosFase === 2) return;
+    if (stil || !rit || rit.playState !== 'running' || vosFase === 2 || !vosDezeRit) return;
     var t = trein.getBoundingClientRect(), b = baan.getBoundingClientRect();
     if (!t.width) return;
-    var cx = t.left + t.width * COCKPIT.x[0] / BEELD_B;
+    var x0 = gespiegeld ? BEELD_B - COCKPIT.x[1] : COCKPIT.x[0];
+    var cx = t.left + t.width * x0 / BEELD_B;
     var cw = t.width * (COCKPIT.x[1] - COCKPIT.x[0]) / BEELD_B;
     var grens = kaartRand(b);
-    // Het zakken duurt even; de trein rijdt intussen door. Daarom ruim op tijd.
-    var omlaag = grens + 110;
-    if (vosFase === 0 && cx + cw < b.right - 20 && cx > omlaag + 60) {
-      vosFase = 1;
-      vos.classList.add('kijkt');
-      vosKnik = setTimeout(function () {
-        vos.classList.add('knik');
-        vosKnik = setTimeout(function () { vos.classList.remove('knik'); }, 800);
-      }, 1200);
-    } else if (vosFase === 1 && cx < omlaag) {
-      vosFase = 2;
-      vosNaarBeneden();
-    } else if (vosFase === 0 && cx < omlaag) {
-      vosFase = 2;   // te laat in beeld gekomen (bv. smal scherm): deze rit niet
+    var vrij = cx > grens + 10 && cx + cw < b.right - 10;
+    // Het zakken duurt even en de trein rijdt door; daarom ruim op tijd.
+    var marge = Math.min(110, b.width * 0.12);   // smal scherm: kleinere marge, anders is hij er maar heel even
+    var bijnaWeg = gespiegeld ? (cx + cw > b.right - marge) : (cx < grens + marge);
+    var v = I('vosje');
+    if (vosFase === 0) {
+      if (bijnaWeg) { vosFase = 2; return; }          // geen tijd meer deze rit
+      if (!vrij) return;
+      vosTijd += TIK;
+      if (vosTijd >= getal(v.wacht, 0.8) * 1000) {
+        vosFase = 1; vosTijd = 0;
+        vos.classList.add('kijkt');
+        vosKnik = setTimeout(function () {
+          vos.classList.add('knik');
+          vosKnik = setTimeout(function () { vos.classList.remove('knik'); }, 800);
+        }, 1200);
+      }
+    } else if (vosFase === 1) {
+      vosTijd += TIK;
+      if (bijnaWeg || vosTijd >= getal(v.duur, 2.5) * 1000) { vosFase = 2; vosNaarBeneden(); }
     }
-  }, 100);
+  }, TIK);
   // Stilstaan zolang je met de muis of het toetsenbord op het treintje zit,
   // zodat je rustig kunt klikken; en niet rijden als hij buiten beeld is.
-  function bijwerken() { if (rit && rit.playState !== 'finished') { if (zichtbaar && !opTrein) rit.play(); else rit.pause(); } }
+  function bijwerken() {
+    var stop = opTrein && I('trein').stopOpMuis !== false;
+    if (rit && rit.playState !== 'finished') { if (zichtbaar && !stop) rit.play(); else rit.pause(); }
+    // het landschap houdt ook even in, anders lijkt de stilstaande trein achteruit te rijden
+    if (window.__pano && window.__pano.houdVast) window.__pano.houdVast(stop);
+  }
   trein.addEventListener('pointerenter', function (e) { if (e.pointerType === 'mouse') { opTrein = true; bijwerken(); } });
   trein.addEventListener('pointerleave', function () { opTrein = false; bijwerken(); });
   trein.addEventListener('focusin', function () { opTrein = true; bijwerken(); });
