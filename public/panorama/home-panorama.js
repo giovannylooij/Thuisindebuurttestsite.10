@@ -3,7 +3,7 @@
    Bron en proefversie: ideeen/panorama-scheveningen/proef-home.js */
 (function () {
   var MAP = '/public/panorama/';
-  var BEELD = MAP + 'panorama.webp';
+  var BEELD = MAP + 'panorama-v9.webp';   // v9 'vrijstaand theater' (14-12); panorama.webp = v7
   var variant = 'venster';
 
   var css = document.createElement('style');
