@@ -610,6 +610,7 @@ a { color: inherit; text-decoration: none; }
 .wijk-optie:last-child { border-bottom: 0; }
 .wijk-optie:hover, .wijk-optie.aan { background: var(--cream-2); }
 .foto-plak { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; font-size: 12.5px; border-style: dashed !important; background: #fff; cursor: text; }
+.foto-plak.groot { min-height: 64px; text-align: center; font-size: 13.5px; }
 .foto-keuze-of { align-self: center; font-size: 12px; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.06em; }
 @media (max-width: 900px) {
   .foto-keuze { grid-template-columns: 1fr; }
@@ -1169,7 +1170,7 @@ window.getActivityIcon = getActivityIcon;
 // Versienummer van het CMS. Deze regel wordt automatisch bijgewerkt door
 // tools/tib-versie.mjs bij elke commit waarin beheer.html meegaat — niet
 // met de hand aanpassen.
-const CMS_VERSIE = { nummer: '1.0.311', datum: '14-12-2026' };
+const CMS_VERSIE = { nummer: '1.0.313', datum: '15-12-2026' };
 
 window.DATA = {
   // Exact zoals in jouw site (Sport / Cultuur / Sociaal / Buiten / Lezen & leren / Overig)
@@ -1493,11 +1494,11 @@ function EigenaarLabel({ rij }) {
 // Een assistent kan zijn item overdragen. Daarna heeft het geen eigenaar
 // meer. Margareth is de superadmin (admin@thuisindebuurt.nl) en kan er dan
 // bij; in de database betekent dat: geen eigenaar, dus van de redactie.
-async function tibDraagOver(tabel, rij, titel) {
+async function tibDraagOver(tabel, rij, titel, stil) {
   if (!rij || rij.id == null) return false;
   const vraag = '"' + (titel || 'Dit item') + '" overdragen aan Margareth?\n\n'
     + 'Daarna staat het op naam van Margareth. U kunt het dan zelf niet meer aanpassen.';
-  if (!window.confirm(vraag)) return false;
+  if (!stil && !window.confirm(vraag)) return false;
   // Dit gaat via een functie in de database (sql/overdragen-functie.sql) en
   // niet via een gewone wijziging. Reden: de database staat niet toe dat een
   // assistent een rij zo aanpast dat hij hem daarna zelf niet meer mag zien,
@@ -1520,7 +1521,7 @@ async function tibDraagOver(tabel, rij, titel) {
     tabel: tabel, rij_id: rij.id, titel: titel, soort: 'aangepast',
     velden: [{ veld: 'Eigenaar', oud: 'Redactie-assistent', nieuw: 'Margareth' }],
   });
-  window.__showToast && window.__showToast('Overgedragen aan Margareth');
+  if (!stil) window.__showToast && window.__showToast('Overgedragen aan Margareth');
   return true;
 }
 
@@ -2072,6 +2073,59 @@ function ItemActiesBoven({ magBewerken, onOpslaan, bezig, opslaanTitel,
   );
 }
 
+/* ── Publiceren bij de redactie-assistent: overal hetzelfde (15-12) ──
+   Het ene scherm had een schuifje en het andere een knop, en bij Nieuw item
+   werkte het weer anders. Nu is er één gedrag: het schuifje zegt wat u wilt,
+   Opslaan voert het uit. `live` is wat er nu echt op de website staat. */
+function AssistentPublicatie({ stand, aan, onAan, schuifUit, melding, bezig, onOpslaan, opslaanUit, voorvertoningen }) {
+  return (
+    <>
+      <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}><span>Nu</span><strong style={{ textAlign: 'right' }}>{stand}</strong></div>
+      <div className="divider"></div>
+      <div style={schuifUit ? { opacity: 0.5, pointerEvents: 'none' } : null} aria-disabled={!!schuifUit}>
+        <Toggle on={!!aan} label="Gepubliceerd"
+          sub="Aan: op de website. Uit: van de website af; het item blijft als concept in het CMS staan."
+          onChange={v => { if (!schuifUit && !bezig) onAan(v); }} />
+      </div>
+      {melding && (
+        <p style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent-2)', margin: '8px 0 0' }}>{melding}</p>
+      )}
+      <div style={{ height: 12 }} />
+      <button className="btn btn-primary btn-sm" style={{ width: '100%' }} disabled={!!bezig || !!opslaanUit}
+        title="Bewaar het item; u blijft in dit scherm" onClick={onOpslaan}>
+        <Icon name="save" size={13} /> {bezig ? 'Opslaan…' : 'Opslaan'}
+      </button>
+      {voorvertoningen.length === 0 ? (
+        <button className="btn btn-sm" style={{ width: '100%', marginTop: 8 }} disabled
+          title="Staat nog niet op de website — eerst publiceren">
+          <Icon name="eye" size={13} /> Voorvertoning
+        </button>
+      ) : voorvertoningen.map(v => (
+        <button key={v.label} className="btn btn-sm" style={{ width: '100%', marginTop: 8 }}
+          title={v.titel} onClick={() => window.open(v.link, '_blank')}>
+          <Icon name="eye" size={13} /> Voorvertoning{voorvertoningen.length > 1 ? ': ' + v.label.toLowerCase() : ''}
+        </button>
+      ))}
+    </>
+  );
+}
+
+// De naam die standaard bij Auteur komt te staan. De accounts hebben geen
+// naamveld; daarom onthoudt de browser wat de assistent het laatst invulde.
+// De eerste keer komt de naam uit het e-mailadres.
+function tibAuteurSleutel() { return 'tib-auteur-' + (tibMijnGebruikerId() || ''); }
+function tibMijnAuteur() {
+  try { const v = localStorage.getItem(tibAuteurSleutel()); if (v) return v; } catch (e) {}
+  const mail = (window._tibGebruiker && window._tibGebruiker.email) || '';
+  return mail.split('@')[0].split(/[._-]+/).filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1) + (w.length === 1 ? '.' : '')).join(' ');
+}
+function tibOnthoudAuteur(naam) {
+  const n = String(naam || '').trim();
+  if (!n || !tibIsAssistent()) return;
+  try { localStorage.setItem(tibAuteurSleutel(), n); } catch (e) {}
+}
+
 function ItemActiesOnder({ magBewerken, onOverdragen, onVerwijderen, verwijderTitel }) {
   if (!magBewerken || (!onOverdragen && !onVerwijderen)) return null;
   return (
@@ -2180,17 +2234,18 @@ function FotoVeld({ waarde, onChange, alt, onAlt, map, naam }) {
         <div className="foto-keuze-vak">
           <div className="foto-keuze-kop"><Icon name="upload" size={13} /> Een foto van uw eigen computer</div>
           <div className="hint" style={{ marginTop: 0 }}>
-            De gewone manier. Kies een bestand (png, jpg, webp of gif, tot 3 MB); hij wordt
-            bewaard bij ons en blijft altijd staan.
+            {tibIsAssistent()
+              ? 'Kies een bestand, of plak een gekopieerde foto in het vak eronder (png, jpg, webp of gif, tot 3 MB).'
+              : 'De gewone manier. Kies een bestand (png, jpg, webp of gif, tot 3 MB); hij wordt bewaard bij ons en blijft altijd staan.'}
           </div>
           <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer', marginTop: 8 }}
             title="Kies een foto op uw computer">
             <Icon name="upload" size={13} /> {bezig ? 'Bezig met uploaden…' : 'Bestand kiezen'}
             <input type="file" accept=".png,.jpg,.jpeg,.webp,.gif" style={{ display: 'none' }} onChange={upload} />
           </label>
-          <input type="text" className="foto-plak" value="" onChange={() => {}}
+          <input type="text" className={'foto-plak' + (tibIsAssistent() ? ' groot' : '')} value="" onChange={() => {}}
             aria-label="Plak hier een gekopieerde foto"
-            placeholder="…of klik hier en plak een foto (⌘V)"
+            placeholder={tibIsAssistent() ? 'Klik en plak (Ctrl+V of ⌘V)' : '…of klik hier en plak een foto (⌘V)'}
             title="Kopieer een foto (bijv. rechtermuisknop › Afbeelding kopiëren) en plak hem hier" />
         </div>
 
@@ -2261,6 +2316,13 @@ function KopieerKnop({ tekst, wat }) {
 
 function Field({ label, hint, children, full, verplicht, uitleg, kopieer }) {
   const [uitlegOpen, setUitlegOpen] = React.useState(false);
+  // Bij de assistent één regel: een * is verplicht, al het andere niet. Dan
+  // hoeft "optioneel" er niet bij het ene veld wel en bij het andere niet te
+  // staan. (bevinding Armando, 15-12)
+  if (tibIsAssistent()) {
+    if (typeof label === 'string') label = label.replace(/ \(optioneel\)$/i, '');
+    if (typeof hint === 'string') hint = hint.replace(/^Optioneel\. /, '');
+  }
   return (
     <div className="field" style={full ? { gridColumn: '1 / -1' } : null}>
       {label && (
@@ -2654,7 +2716,7 @@ function NotitieKaart({ waarde, onChange, uit }) {
         placeholder="Bijv. een vraag of opmerking voor Margareth of de andere redacteuren"
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 13 }} />
       <p style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '6px 0 0' }}>
-        Alleen te zien in het CMS, nooit op de website. Wordt bewaard met <strong>Opslaan</strong> of <strong>Publiceren</strong>.
+        Alleen te zien in het CMS, nooit op de website. Wordt bewaard met <strong>Opslaan</strong>{tibIsAssistent() ? null : <> of <strong>Publiceren</strong></>}.
       </p>
     </div>
   );
@@ -2853,6 +2915,12 @@ function AdresVeld({ value, onChange, onLocatieGevonden, heeftLocatie }) {
   const gezetVoor = React.useRef(heeftLocatie ? (value || '') : null);
   // Wordt er net een suggestie aangeklikt, dan niet ook nog zelf opzoeken.
   const kiestSuggestie = React.useRef(false);
+  // Elke zoekactie krijgt een nummer; alleen het antwoord op de laatste telt.
+  // Zonder dit overschreef een trage zoekactie op de oude tekst het adres dat
+  // net uit de lijst was gekozen: "Havenkade 75, 's-Gravenhage" werd dan
+  // "Havenkade 75, Wassenaar". (bevinding Armando, 15-12)
+  const zoekNr = React.useRef(0);
+  const blurTimer = React.useRef(null);
   // Verandert het adres van buitenaf (pin gesleept), dan klopt "Gevonden: …" niet meer.
   React.useEffect(() => {
     if (status && status.soort === 'ok' && value !== gezetVoor.current) setStatus(null);
@@ -2896,10 +2964,12 @@ function AdresVeld({ value, onChange, onLocatieGevonden, heeftLocatie }) {
   function kiesSuggestie(doc) {
     setOpen(false);
     clearTimeout(timerRef.current);
+    clearTimeout(blurTimer.current);
+    const nr = ++zoekNr.current;
     kiestSuggestie.current = true;
     fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/lookup?id=' + encodeURIComponent(doc.id))
       .then(r => r.json())
-      .then(data => { zetGevonden(data && data.response && data.response.docs && data.response.docs[0]); })
+      .then(data => { if (nr === zoekNr.current) zetGevonden(data && data.response && data.response.docs && data.response.docs[0]); })
       .catch(() => {})
       .finally(() => { kiestSuggestie.current = false; });
   }
@@ -2910,25 +2980,35 @@ function AdresVeld({ value, onChange, onLocatieGevonden, heeftLocatie }) {
     if (q.length < 5 || kiestSuggestie.current) return;
     if (heeftLocatie && gezetVoor.current === value) return;
     clearTimeout(timerRef.current);
+    const nr = ++zoekNr.current;
     setOpen(false);
     setLaden(true);
     // lat/lon: adressen in de buurt van de wijk gaan voor.
-    fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?fq=type:adres&rows=1&lat=52.103&lon=4.282&fl=weergavenaam,centroide_ll,straatnaam,huisnummer&q=' + encodeURIComponent(q))
+    fetch('https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?fq=type:adres&rows=10&lat=52.103&lon=4.282&fl=weergavenaam,centroide_ll,straatnaam,huisnummer,woonplaatsnaam&q=' + encodeURIComponent(q))
       .then(r => r.json())
       .then(data => {
-        const doc = data && data.response && data.response.docs && data.response.docs[0];
+        if (nr !== zoekNr.current) return;
+        const docs = (data && data.response && data.response.docs) || [];
         // PDOK geeft altijd íets terug, ook bij een tikfout of onzin. Alleen
         // overnemen als de straat en het huisnummer echt in het getypte staan.
         const kaal = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
         const getypt = ' ' + kaal(q) + ' ';
         const nummers = getypt.match(/\d+/g) || [];
-        const klopt = doc && doc.straatnaam && getypt.indexOf(' ' + kaal(doc.straatnaam) + ' ') >= 0
+        const klopt = (doc) => doc && doc.straatnaam && getypt.indexOf(' ' + kaal(doc.straatnaam) + ' ') >= 0
           && (nummers.length === 0 || nummers.indexOf(String(doc.huisnummer)) >= 0);
-        if (!klopt || !zetGevonden(doc)) {
+        // Het beste resultaat telt, behalve als er geen plaats of postcode bij
+        // staat: dan gaat Den Haag voor een gelijke straat elders.
+        let doc = docs[0];
+        const plaatsGetypt = /\b\d{4} ?[a-z]{2}\b/.test(getypt)
+          || docs.some(d => d.woonplaatsnaam && getypt.indexOf(' ' + kaal(d.woonplaatsnaam) + ' ') >= 0);
+        if (klopt(doc) && !plaatsGetypt) {
+          doc = docs.find(d => klopt(d) && kaal(d.woonplaatsnaam) === 's gravenhage') || doc;
+        }
+        if (!klopt(doc) || !zetGevonden(doc)) {
           setStatus({ soort: 'fout', tekst: 'Dit adres is niet gevonden. Kijk de spelling na, of klik op de kaart op de juiste plek om de pin zelf te zetten.' });
         }
       })
-      .catch(() => setStatus({ soort: 'fout', tekst: 'Het adres opzoeken lukte niet (geen verbinding?). U kunt de pin ook zelf op de kaart zetten.' }))
+      .catch(() => nr === zoekNr.current && setStatus({ soort: 'fout', tekst: 'Het adres opzoeken lukte niet (geen verbinding?). U kunt de pin ook zelf op de kaart zetten.' }))
       .finally(() => setLaden(false));
   }
 
@@ -2938,12 +3018,13 @@ function AdresVeld({ value, onChange, onLocatieGevonden, heeftLocatie }) {
         type="text"
         value={value}
         placeholder="Straatnaam, huisnummer, plaats"
-        onChange={e => { onChange(e.target.value); setStatus(null); zoek(e.target.value); }}
+        onChange={e => { zoekNr.current++; onChange(e.target.value); setStatus(null); zoek(e.target.value); }}
         onFocus={() => suggesties.length && setOpen(true)}
         ref={invoerRef}
         onBlur={() => {
           // Kort wachten: een klik op een suggestie gaat voor (zie kiestSuggestie).
-          setTimeout(zoekZelf, 250);
+          clearTimeout(blurTimer.current);
+          blurTimer.current = setTimeout(zoekZelf, 250);
         }}
         onKeyDown={e => {
           if (e.key !== 'Enter') return;
@@ -3209,21 +3290,6 @@ function useExtraCatKolom(tabel) {
    koppel_id (sql/koppelen-initiatief-activiteit.sql). Past de assistent er
    later één aan, dan gaan de gedeelde velden mee naar de andere. Status en
    betalen blijven per item. Bij de superadmin en de redactie verandert niets. */
-let _tibKoppelKolom = null;
-function useKoppelKolom() {
-  const [ok, setOk] = React.useState(null);
-  React.useEffect(() => {
-    let levend = true;
-    if (!_tibKoppelKolom) {
-      _tibKoppelKolom = Promise.all(['clubjes', 'activiteiten'].map(t =>
-        Promise.resolve(window.supabase.from(t).select('koppel_id').limit(1)).then(({ error }) => !error).catch(() => false)
-      )).then(r => r[0] && r[1]);
-    }
-    _tibKoppelKolom.then(v => { if (levend) setOk(v); });
-    return () => { levend = false; };
-  }, []);
-  return ok;
-}
 const TIB_KOPPEL_VELDEN = ['naam', 'categorie', 'extra_categorieen', 'wijk', 'omschrijving', 'uitgebreide_omschrijving',
   'voor_wie', 'wat', 'waar', 'wanneer', 'kosten', 'contact', 'email', 'telefoon', 'contact_zichtbaar',
   'adres', 'lat', 'lng', 'icoon_url', 'icoon_label', 'foto_url', 'foto_alt', 'website',
@@ -4339,9 +4405,10 @@ function ClubjeEdit({ id, onBack }) {
    scherm iets hoort: hij vult het één keer in, vinkt aan wat het is, en het
    komt op elke aangevinkte plek op de website. Velden die meerdere soorten
    delen staan er maar één keer.
-   Na het opslaan zijn het gewone losse items, elk met een eigen bewerkscherm.
-   Ze zijn niet aan elkaar gekoppeld: wie later de tijd van de activiteit
-   aanpast, verandert die niet bij het bewonersinitiatief.
+   Sinds 15-12 is het ook daarna één item: de rijen in de tabbladen delen een
+   koppel_id (sql/item-in-meer-tabbladen.sql) en de assistent bewerkt ze in
+   dit ene formulier. Een tabblad erbij of eraf is een vinkje. In de database
+   blijven het gewone rijen, dus de website en de redactie merken er niets van.
    Het scherm van Margareth blijft precies zoals het was. */
 const TIB_SOORTEN = [
   { id: 'clubjes',       label: 'Bewonersinitiatief', icoon: 'club' },
@@ -4391,16 +4458,200 @@ function useBetaalKolom(tabel) {
   return ok;
 }
 
-function NieuwItemScherm({ onNav }) {
+// Welke tabellen hebben koppel_id? { clubjes: true, ... }; null = nog bezig.
+let _tibKoppelTabellen = null;
+function useKoppelTabellen() {
+  const [uit, setUit] = React.useState(null);
+  React.useEffect(() => {
+    let levend = true;
+    if (!_tibKoppelTabellen) {
+      _tibKoppelTabellen = Promise.all(TIB_SOORTEN.map(x =>
+        Promise.resolve(window.supabase.from(x.id).select('koppel_id').limit(1)).then(({ error }) => !error).catch(() => false)
+      )).then(r => { const m = {}; TIB_SOORTEN.forEach((x, i) => { m[x.id] = r[i]; }); return m; });
+    }
+    _tibKoppelTabellen.then(v => { if (levend) setUit(v); });
+    return () => { levend = false; };
+  }, []);
+  return uit;
+}
+function tibNieuwUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+// Het veld dat zegt of een rij op de website staat, met de waarde die erbij hoort.
+function tibStatusVeld(tabel, aan) {
+  if (tabel === 'voorzieningen') return { zichtbaar: !!aan };
+  if (tabel === 'netwerken') return { actief: !!aan };
+  return { status: aan ? 'Gepubliceerd' : 'Concept' };
+}
+
+// Een rij uit de database als velden van het formulier. Alleen wat het tabblad kent.
+function tibRijNaarInvoer(tabel, rij) {
+  const pak = (namen) => { const u = {}; namen.forEach(k => { if (rij[k] !== undefined) u[k] = rij[k]; }); return u; };
+  if (tabel === 'clubjes' || tabel === 'activiteiten') return {
+    ...pak(['naam', 'omschrijving', 'categorie', 'wijk', 'voor_wie', 'wat', 'waar', 'kosten', 'contact', 'email', 'telefoon',
+      'contact_zichtbaar', 'website', 'adres', 'lat', 'lng', 'icoon_url', 'icoon_label', 'foto_url', 'foto_alt',
+      'extra_categorieen', 'wanneer'].concat(TIB_PLAN_VELDEN, TIB_BETAAL_VELDEN)),
+    uitgebreid: rij.uitgebreide_omschrijving,
+  };
+  if (tabel === 'nieuws') return {
+    naam: rij.titel, omschrijving: rij.intro, uitgebreid: rij.inhoud, nieuws_label: rij.cat, auteur: rij.auteur,
+    nieuws_datum: rij.datum, uitgelicht: rij.uitgelicht === true, ...pak(['foto_url', 'foto_alt']),
+  };
+  if (tabel === 'voorzieningen') return {
+    ...pak(['naam', 'soort', 'adres', 'lat', 'lng', 'telefoon', 'website', 'openingstijden',
+      'icoon_url', 'icoon_label', 'foto_url', 'foto_alt']),
+    tekst: rij.omschrijving,
+  };
+  return {
+    ...pak(['naam', 'doelgroep', 'locatie', 'website', 'contact', 'email', 'telefoon', 'bijeenkomsten', 'voor_wie', 'toegankelijk']),
+    tekst: rij.omschrijving,
+  };
+}
+// Alle rijen van één item samen in het formulier. Verschilt een veld per
+// tabblad, dan telt het eerste dat is ingevuld; `verschil` noemt die velden.
+// Opslaan schrijft alleen weg wat er in het formulier is veranderd, dus zo'n
+// verschil gaat niet ongemerkt verloren.
+const TIB_INVOER_LABEL = { naam: 'naam', omschrijving: 'korte omschrijving', uitgebreid: 'uitgebreide tekst', categorie: 'categorie',
+  wijk: 'wijk', voor_wie: 'voor wie', wat: 'wat', waar: 'waar', kosten: 'kosten', contact: 'contactpersoon', email: 'e-mailadres',
+  telefoon: 'telefoon', website: 'website', adres: 'adres', foto_url: 'foto', icoon_url: 'icoon', startdatum: 'startdatum',
+  frequentie: 'hoe vaak', begintijd: 'begintijd', eindtijd: 'eindtijd', betaald: 'betalen', prijs: 'prijs' };
+function tibItemNaarInvoer(rijen) {
+  const uit = tibLegeInvoer();
+  uit.uitgelicht = false;
+  const gevuld = {}, verschil = [];
+  const leeg = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
+  const teksten = [];
+  TIB_SOORTEN.forEach(x => {
+    if (!rijen[x.id]) return;
+    const deel = tibRijNaarInvoer(x.id, rijen[x.id]);
+    if (!leeg(deel.tekst)) teksten.push(deel.tekst);
+    delete deel.tekst;
+    Object.keys(deel).forEach(k => {
+      if (leeg(deel[k])) return;
+      if (!gevuld[k]) { gevuld[k] = true; uit[k] = deel[k]; }
+      else if (!tibKoppelGelijk(uit[k], deel[k]) && TIB_INVOER_LABEL[k] && verschil.indexOf(TIB_INVOER_LABEL[k]) < 0) verschil.push(TIB_INVOER_LABEL[k]);
+    });
+  });
+  // Voorziening en netwerk hebben maar één tekst; die past in kort of lang.
+  teksten.forEach(t => {
+    if (t === uit.omschrijving || t === uit.uitgebreid) return;
+    if (!gevuld.omschrijving && !gevuld.uitgebreid) {
+      const k = (t.length > 160 || t.indexOf('\n') >= 0) ? 'uitgebreid' : 'omschrijving';
+      gevuld[k] = true; uit[k] = t;
+    } else if (verschil.indexOf('tekst') < 0) verschil.push('tekst');
+  });
+  return { invoer: uit, verschil };
+}
+
+// Alleen de veranderde velden van één rij opslaan. Geeft de nieuwe rij terug, of null.
+async function tibRijBijwerken(tabel, oud, wijziging) {
+  if (!Object.keys(wijziging).length) return oud;
+  const mee = tabel === 'voorzieningen' ? { ...wijziging, bijgewerkt_op: new Date().toISOString() } : wijziging;
+  const { data, error } = await window.supabase.from(tabel).update(mee).eq('id', oud.id).select().single();
+  if (error || !data) {
+    console.warn('Bijwerken mislukt:', tabel, error);
+    window.__showToast && window.__showToast('Opslaan mislukt: ' + ((error && error.message) || 'onbekende fout'));
+    return null;
+  }
+  window.__logWijziging({ tabel, rij_id: oud.id, titel: tibLogTitel(data) || tibLogTitel(oud), soort: 'aangepast',
+    velden: tibLogVerschillen(oud, { ...oud, ...wijziging }, tabel).filter(v => v.veld !== 'koppel_id') });
+  return data;
+}
+function tibDataZet(tabel, rij) {
+  const lijst = window.DATA && DATA[tabel];
+  if (!Array.isArray(lijst)) return;
+  const i = lijst.findIndex(x => String(x.id) === String(rij.id));
+  if (i >= 0) lijst[i] = rij; else lijst.push(rij);
+}
+function tibDataWeg(tabel, id) {
+  const lijst = window.DATA && DATA[tabel];
+  const i = Array.isArray(lijst) ? lijst.findIndex(x => String(x.id) === String(id)) : -1;
+  if (i >= 0) lijst.splice(i, 1);
+}
+// Verwijderen en nakijken of de rij echt weg is.
+async function tibRijWeg(tabel, rij) {
+  await window.__supabaseDelete(tabel, rij.id);
+  const { data, error } = await window.supabase.from(tabel).select('id').eq('id', rij.id);
+  if (error || (data && data.length)) return false;
+  tibDataWeg(tabel, rij.id);
+  return true;
+}
+
+// Bestaat deze naam al in hetzelfde tabblad? Kijkt bij de eigen items, en bij
+// alles wat op de website staat: items van de redactie ziet een assistent in
+// het CMS niet, maar op de website staan ze wel. Lukt dat tweede niet, dan
+// telt alleen het eerste; de controle mag opslaan nooit tegenhouden.
+async function tibZoekDubbel(tabel, naam, eigenId) {
+  const kaal = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const doel = kaal(naam);
+  if (!doel) return null;
+  const veld = tabel === 'nieuws' ? 'titel' : 'naam';
+  const past = (lijst) => (Array.isArray(lijst) ? lijst : []).find(x => kaal(x[veld]) === doel && String(x.id) !== String(eigenId));
+  const stVeld = Object.keys(tibStatusVeld(tabel, true))[0];
+  try {
+    const { data } = await window.supabase.from(tabel).select('*');
+    const eigen = past(data);
+    if (eigen) return { live: tibItemStatus(tabel, eigen) === 'Gepubliceerd', eigen: eigen.eigenaar_id === tibMijnGebruikerId() };
+  } catch (e) {}
+  try {
+    const url = window.supabase.supabaseUrl, sleutel = window.supabase.supabaseKey;
+    if (!url || !sleutel) return null;
+    const res = await fetch(url + '/rest/v1/' + tabel + '?select=id,' + veld + '&' + stVeld + '=eq.' + tibStatusVeld(tabel, true)[stVeld],
+      { headers: { apikey: sleutel, Authorization: 'Bearer ' + sleutel } });
+    if (res.ok && past(await res.json())) return { live: true, eigen: false };
+  } catch (e) {}
+  return null;
+}
+
+// Zolang een bestaand item open staat, sluit de terugknop van de browser het item.
+// Kiest iemand bij niet-opgeslagen wijzigingen voor Annuleren, dan blijft het
+// item open en moet de terugknop de volgende keer opnieuw vragen.
+function TerugHaak({ onBack }) {
+  const open = React.useRef(true);
+  React.useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
+  const sluit = () => {
+    const haak = window.__tibSluitItem || sluit;
+    onBack();
+    if (open.current) window.__tibSluitItem = haak;
+  };
+  useTerugknop(sluit);
+  return null;
+}
+
+/* Het ene formulier voor de assistent. Zonder `item` is het Nieuw item; met
+   `item` ({ clubjes: rij, nieuws: rij, ... }) bewerkt het een bestaand item. */
+function NieuwItemScherm({ onNav, item, onBack }) {
   const iconenLijst = useIconen();
   useVzSoorten();
-  const [soorten, setSoorten] = React.useState({});
-  const [fd, setFd] = React.useState(tibLegeInvoer);
+  const leegItem = () => ({ ...tibLegeInvoer(), auteur: tibMijnAuteur(), uitgelicht: false });
+  const geladen = React.useMemo(() => item ? tibItemNaarInvoer(item) : null, []);
+  // De rijen die er al zijn, per tabblad. Leeg zolang er niets is opgeslagen.
+  const [rijen, setRijen] = React.useState(() => ({ ...(item || {}) }));
+  const bestaat = Object.keys(rijen).length > 0;
+  const [soorten, setSoorten] = React.useState(() => { const m = {}; Object.keys(item || {}).forEach(k => { m[k] = true; }); return m; });
+  const [fd, setFd] = React.useState(() => geladen ? geladen.invoer : leegItem());
+  // Zoals het is opgeslagen; alleen wat daarvan afwijkt wordt weggeschreven.
+  const [basis, setBasis] = React.useState(fd);
+  // Het schuifje: null = niet aangeraakt, dan blijft elke rij zoals hij is.
+  const [wil, setWil] = React.useState(null);
+  const [tab, setTab] = React.useState('gegevens');
+  const koppelTabellen = useKoppelTabellen();
   const up = (k, v) => setFd(prev => ({ ...prev, [k]: v }));
   const [bezig, setBezig] = React.useState(false);
   // Interne notitie (03-12): gaat mee naar elk item dat wordt aangemaakt.
   const notitiesAan = useNotitiesAan();
   const [notitie, setNotitie] = React.useState('');
+  const notitieOud = React.useRef('');
+  React.useEffect(() => {
+    if (!item) return;
+    let levend = true;
+    Promise.all(Object.keys(item).map(t => tibNotitieLaden(t, item[t].id))).then(r => {
+      const t = r.find(x => String(x || '').trim()) || '';
+      if (levend) { setNotitie(t); notitieOud.current = t; }
+    });
+    return () => { levend = false; };
+  }, []);
   const [uitslag, setUitslag] = React.useState(null);
   const [planKolommen, setPlanKolommen] = React.useState(null);
   React.useEffect(() => {
@@ -4424,15 +4675,14 @@ function NieuwItemScherm({ onNav }) {
   const extraClubjes = useExtraCatKolom('clubjes');
   const extraActiviteiten = useExtraCatKolom('activiteiten');
   const extraCatNieuw = (!heeft('clubjes') || extraClubjes === true) && (!heeft('activiteiten') || extraActiviteiten === true);
-  // Bewonersinitiatief + activiteit tegelijk: aan elkaar koppelen (08-12).
-  const koppelKolom = useKoppelKolom();
-  const wordtGekoppeld = koppelKolom === true && heeft('clubjes') && heeft('activiteiten');
+  // Meer dan één tabblad: dezelfde koppel_id, zodat het één item blijft.
+  const wordtGekoppeld = gekozen.length > 1 && !!koppelTabellen && gekozen.every(x => koppelTabellen[x.id]);
   const betaalClubjes = useBetaalKolom('clubjes');
   const betaalActiviteiten = useBetaalKolom('activiteiten');
   const betaalKolommenNieuw = (heeft('clubjes') && betaalClubjes !== true) ? betaalClubjes
     : (heeft('activiteiten') && betaalActiviteiten !== true) ? betaalActiviteiten : true;
   const getal = (tekst) => { const g = parseFloat(tekst); return isNaN(g) ? null : g; };
-  const betaalVeldenVoor = (tabel) => {
+  const betaalVeldenVoor = (tabel, fd) => {
     const ok = tabel === 'clubjes' ? betaalClubjes : betaalActiviteiten;
     if (ok !== true) return {};
     const uit = {};
@@ -4448,15 +4698,24 @@ function NieuwItemScherm({ onNav }) {
   // concept kan altijd (alleen de naam is dan nodig). Afgesproken met
   // Giovanny en Armando, 18-11.
   const isLeeg = (v) => !String(v == null ? '' : v).trim();
+  const staatLive = (id) => !!rijen[id] && tibItemStatus(id, rijen[id]) === 'Gepubliceerd';
+  const liveBij = TIB_SOORTEN.filter(x => staatLive(x.id));
+  const aan = wil !== null ? wil : liveBij.length > 0;
+  // Wat gaat er bij Opslaan nieuw online? Een rij die al online staat, of die
+  // bewust concept blijft, houdt het publiceren van een ander tabblad niet tegen.
+  const gaatOnline = aan ? gekozen.filter(x => !staatLive(x.id) && (!rijen[x.id] || wil === true)) : [];
+  const teControleren = aan ? gaatOnline : gekozen.filter(x => !staatLive(x.id));
   const ontbreekt = [];
-  if (gekozen.length) {
+  if (teControleren.length) {
     const nodigBij = (tekst, ids) => {
-      const bij = gekozen.filter(x => ids.indexOf(x.id) !== -1);
+      const bij = teControleren.filter(x => ids.indexOf(x.id) !== -1);
       if (!bij.length) return;
       ontbreekt.push(gekozen.length > 1 ? tekst + ' (' + bij.map(x => x.label.toLowerCase()).join(', ') + ')' : tekst);
     };
     if (isLeeg(fd.naam)) ontbreekt.push(alleenNieuws ? 'titel' : 'naam');
-    if (isLeeg(fd.omschrijving)) ontbreekt.push('korte omschrijving');
+    // Voorziening en netwerk hebben maar één tekst; daar is de uitgebreide ook goed.
+    const eenTekst = teControleren.every(x => x.id === 'voorzieningen' || x.id === 'netwerken');
+    if (isLeeg(fd.omschrijving) && !(eenTekst && !isLeeg(fd.uitgebreid))) ontbreekt.push('korte omschrijving');
     if (!fd.icoon_url && !fd.icoon_label) nodigBij('icoon', ['clubjes', 'activiteiten']);
     if (isLeeg(fd.email) && isLeeg(fd.telefoon)) nodigBij('e-mailadres of telefoon', ['clubjes']);
     if (planKolommen === true) {
@@ -4470,7 +4729,7 @@ function NieuwItemScherm({ onNav }) {
   }
   const klaarVoorPubliceren = gekozen.length > 0 && ontbreekt.length === 0;
 
-  function rijVoor(soort, publiceer) {
+  function rijVoor(soort, publiceer, fd) {
     const kort = String(fd.omschrijving || '').trim();
     const lang = String(fd.uitgebreid || '').trim();
     const naam = String(fd.naam || '').trim();
@@ -4491,19 +4750,19 @@ function NieuwItemScherm({ onNav }) {
     if (soort === 'clubjes') return {
       ...gedeeld,
       ...(websiteClubjes === true ? { website: leegNull(fd.website) } : {}),
-      ...betaalVeldenVoor('clubjes'),
+      ...betaalVeldenVoor('clubjes', fd),
       ...(extraClubjes === true ? { extra_categorieen: tibExtraCatsSchoon(fd.extra_categorieen, fd.categorie) } : {}),
     };
     if (soort === 'activiteiten') return {
       ...gedeeld, herhalend: fd.frequentie ? fd.frequentie !== 'eenmalig' : true,
       ...(websiteActiviteiten === true ? { website: leegNull(fd.website) } : {}),
-      ...betaalVeldenVoor('activiteiten'),
+      ...betaalVeldenVoor('activiteiten', fd),
       ...(extraActiviteiten === true ? { extra_categorieen: tibExtraCatsSchoon(fd.extra_categorieen, fd.categorie) } : {}),
     };
     if (soort === 'nieuws') return {
       titel: naam, lead: kort, inhoud: lang, cat: fd.nieuws_label, auteur: fd.auteur,
       datum: fd.nieuws_datum || null, photo: fd.foto_url || null, photoAlt: fd.foto_alt || '',
-      status: publiceer ? 'Gepubliceerd' : 'Concept', uitgelicht: false,
+      status: publiceer ? 'Gepubliceerd' : 'Concept', uitgelicht: !!fd.uitgelicht,
     };
     if (soort === 'voorzieningen') return {
       naam, soort: fd.soort || 'Overig', omschrijving: leegNull(kort || lang),
@@ -4522,67 +4781,179 @@ function NieuwItemScherm({ onNav }) {
     return null;
   }
 
-  async function bewaar(publiceer) {
+  const erbij = gekozen.filter(x => !rijen[x.id]);
+  const eraf = TIB_SOORTEN.filter(x => rijen[x.id] && !soorten[x.id]);
+  const gewijzigd = JSON.stringify(fd) !== JSON.stringify(basis) || notitie !== notitieOud.current
+    || wil !== null || (bestaat ? erbij.length + eraf.length > 0 : gekozen.length > 0);
+
+  async function bewaar() {
     if (bezig) return;
     setUitslag(null);
-    if (!gekozen.length) { window.__showToast && window.__showToast('Vink eerst aan wat het is.'); return; }
+    const toast = (t) => window.__showToast && window.__showToast(t);
+    if (!gekozen.length) { toast('Vink eerst aan in welk tabblad het moet komen.'); return; }
     if (!String(fd.naam || '').trim()) {
-      window.__showToast && window.__showToast('Vul eerst een ' + (alleenNieuws ? 'titel' : 'naam') + ' in — dat veld is verplicht.');
+      toast('Vul eerst een ' + (alleenNieuws ? 'titel' : 'naam') + ' in — dat veld is verplicht.');
       return;
     }
-    if (publiceer && ontbreekt.length) {
-      window.__showToast && window.__showToast('Nog invullen voor publiceren: ' + ontbreekt.join(', ') + '.');
-      return;
-    }
+    // Iets nieuw op de website zetten kan alleen als alles is ingevuld.
+    if (gaatOnline.length && ontbreekt.length) { toast('Nog invullen voor publiceren: ' + ontbreekt.join(', ') + '.'); return; }
+    if (eraf.length && !window.confirm('U hebt uitgevinkt: ' + eraf.map(x => x.label).join(', ') + '.\n\n'
+      + '"' + (basis.naam || fd.naam) + '" wordt daar verwijderd, ook van de website. In de andere tabbladen blijft het staan. '
+      + 'Dit kan niet ongedaan worden gemaakt.\n\nDoorgaan?')) return;
     setBezig(true);
-    const resultaten = [];
-    const koppelId = wordtGekoppeld
-      ? ((window.crypto && crypto.randomUUID) ? crypto.randomUUID()
-        : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16)))
-      : null;
-    for (const soort of gekozen) {
-      const rij = rijVoor(soort.id, publiceer);
-      if (koppelId && (soort.id === 'clubjes' || soort.id === 'activiteiten')) rij.koppel_id = koppelId;
-      const gemaakt = await window.__supabaseInsert(soort.id, rij);
-      if (gemaakt) {
-        // De bewerkschermen zoeken hun item in DATA; zet het er meteen in.
-        if (soort.id !== 'voorzieningen' && Array.isArray(DATA[soort.id])) DATA[soort.id].push({ ...rij, ...gemaakt });
-        if (notitiesAan === true && String(notitie).trim()) await tibNotitieBewaren(soort.id, gemaakt.id, notitie);
-        resultaten.push({ soort, gelukt: true });
-      } else {
-        resultaten.push({ soort, gelukt: false });
+    try {
+      // Dubbele naam: alleen nakijken waar die nieuw is.
+      const naamNieuw = String(fd.naam).trim() !== String(basis.naam || '').trim();
+      const nakijken = gekozen.filter(x => !rijen[x.id] || naamNieuw);
+      const dubbel = [];
+      for (const x of nakijken) {
+        const d = await tibZoekDubbel(x.id, fd.naam, rijen[x.id] && rijen[x.id].id);
+        if (d) dubbel.push('• ' + x.label + ' (' + (d.live ? 'staat op de website' : 'concept') + (d.eigen ? ', van uzelf' : '') + ')');
       }
-    }
+      if (dubbel.length && !window.confirm('Er is al een item met de naam "' + String(fd.naam).trim() + '" in:\n\n'
+        + dubbel.join('\n') + '\n\nWilt u dit item toch zo opslaan? Kies Annuleren om de naam aan te passen'
+        + ' of het bestaande item te openen via Mijn items.')) return;
+
+      const nu = { ...rijen };
+      const mislukt = [];
+      const metKoppel = gekozen.filter(x => koppelTabellen && koppelTabellen[x.id]);
+      const koppelId = metKoppel.length > 1
+        ? ((metKoppel.map(x => rijen[x.id]).find(q => q && q.koppel_id) || {}).koppel_id || tibNieuwUuid()) : null;
+      for (const x of gekozen) {
+        const t = x.id;
+        if (nu[t]) {
+          const naarDb = (invoer) => { const q = rijVoor(t, false, invoer); return __DB_VERTALING[t] ? __DB_VERTALING[t](q) : q; };
+          const oud = naarDb(basis), nieuw = naarDb(fd), wijziging = {};
+          Object.keys(nieuw).forEach(k => {
+            if (k === 'bijgewerkt_op' || k === 'id' || k === 'aangemaakt_op') return;
+            if (!tibKoppelGelijk(oud[k], nieuw[k])) wijziging[k] = nieuw[k] === undefined ? null : nieuw[k];
+          });
+          if (wil !== null && staatLive(t) !== wil) Object.assign(wijziging, tibStatusVeld(t, wil));
+          if (koppelId && koppelTabellen[t] && nu[t].koppel_id !== koppelId) wijziging.koppel_id = koppelId;
+          const na = await tibRijBijwerken(t, nu[t], wijziging);
+          if (na) { nu[t] = na; tibDataZet(t, na); } else mislukt.push(x);
+        } else {
+          const rij = rijVoor(t, aan, fd);
+          const gemaakt = await window.__supabaseInsert(t, rij);
+          if (!gemaakt) { mislukt.push(x); continue; }
+          nu[t] = gemaakt; tibDataZet(t, gemaakt);
+          // Apart, omdat niet elke vertaling naar de database dit veld kent.
+          if (koppelId && koppelTabellen[t]) {
+            const { data } = await window.supabase.from(t).update({ koppel_id: koppelId }).eq('id', gemaakt.id).select().single();
+            if (data) { nu[t] = data; tibDataZet(t, data); }
+            else toast('Opgeslagen, maar ' + x.label.toLowerCase() + ' is niet aan het item gekoppeld.');
+          }
+        }
+      }
+      // Pas iets weghalen als de rest gelukt is.
+      if (!mislukt.length) for (const x of eraf) {
+        if (await tibRijWeg(x.id, nu[x.id])) delete nu[x.id]; else mislukt.push(x);
+      }
+      if (notitiesAan === true && (notitie !== notitieOud.current || (erbij.length && String(notitie).trim()))) {
+        let goed = true;
+        for (const t of Object.keys(nu)) if (!(await tibNotitieBewaren(t, nu[t].id, notitie))) goed = false;
+        if (goed) notitieOud.current = notitie;
+      }
+      if (heeft('nieuws')) tibOnthoudAuteur(fd.auteur);
+      setRijen(nu);
+      window.__syncToSite && window.__syncToSite();
+      if (mislukt.length) { setUitslag(mislukt); return; }
+      setBasis(fd); setWil(null);
+      const live = Object.keys(nu).filter(t => tibItemStatus(t, nu[t]) === 'Gepubliceerd').length;
+      toast(live ? 'Opgeslagen — staat op de website' : 'Opgeslagen als concept');
+    } finally { setBezig(false); }
+  }
+
+  const magWeg = () => !gewijzigd || window.confirm('Er zijn wijzigingen die nog niet zijn opgeslagen. Toch verdergaan? Dan gaan ze verloren.');
+  const terug = () => { if (onBack) onBack(); else onNav('mijn-items'); };
+  function nogEen() {
+    const leeg = leegItem();
+    setRijen({}); setSoorten({}); setWil(null); setNotitie(''); notitieOud.current = ''; setUitslag(null); setTab('gegevens');
+    setFd(leeg); setBasis(leeg);
+    window.scrollTo(0, 0);
+  }
+  // Nog een keer op hetzelfde menu-item klikken: sluit het item, of begin een leeg formulier.
+  const zelfdeRef = React.useRef(null);
+  zelfdeRef.current = () => { if (bestaat && !bezig && magWeg()) { if (onBack) onBack(); else nogEen(); } };
+  React.useEffect(() => {
+    const f = () => zelfdeRef.current();
+    window.addEventListener('tib-zelfde-scherm', f);
+    return () => window.removeEventListener('tib-zelfde-scherm', f);
+  }, []);
+
+  const inTabbladen = TIB_SOORTEN.filter(x => rijen[x.id]);
+  async function verwijder() {
+    if (!window.confirm('"' + (basis.naam || 'Dit item') + '" definitief verwijderen uit: ' + inTabbladen.map(x => x.label).join(', ')
+      + '?\n\nDit kan niet ongedaan worden gemaakt.')) return;
+    setBezig(true);
+    const over = { ...rijen };
+    for (const x of inTabbladen) if (await tibRijWeg(x.id, rijen[x.id])) delete over[x.id];
     setBezig(false);
     window.__syncToSite && window.__syncToSite();
-    const mislukt = resultaten.filter(r => !r.gelukt);
-    if (!mislukt.length) {
-      window.__showToast && window.__showToast((publiceer ? 'Gepubliceerd: ' : 'Opgeslagen als concept: ')
-        + resultaten.map(r => r.soort.label.toLowerCase()).join(', '));
-      onNav('mijn-items');
-      return;
-    }
-    // Wat wel gelukt is niet nog een keer aanmaken bij een volgende poging.
-    setSoorten(prev => {
-      const rest = { ...prev };
-      resultaten.filter(r => r.gelukt).forEach(r => { delete rest[r.soort.id]; });
-      return rest;
-    });
-    setUitslag(resultaten);
+    if (Object.keys(over).length) { setRijen(over); return; }
+    window.__showToast && window.__showToast('Verwijderd');
+    terug();
   }
+  async function draagOver() {
+    if (gewijzigd) { window.__showToast && window.__showToast('Sla eerst op, dan kunt u overdragen.'); return; }
+    if (!window.confirm('"' + (fd.naam || 'Dit item') + '" overdragen aan Margareth?\n\nDit geldt voor: ' + inTabbladen.map(x => x.label).join(', ')
+      + '. Daarna staat het op naam van Margareth. U kunt het dan zelf niet meer aanpassen.')) return;
+    setBezig(true);
+    let goed = true;
+    for (const x of inTabbladen) if (!(await tibDraagOver(x.id, rijen[x.id], fd.naam, true))) { goed = false; break; }
+    setBezig(false);
+    if (goed) window.__showToast && window.__showToast('Overgedragen aan Margareth');
+    terug();
+  }
+
+  const paginaVan = { clubjes: 'clubje', activiteiten: 'activiteit', nieuws: 'nieuws', voorzieningen: 'voorziening' };
+  const voorvertoningen = liveBij.map(x => ({ label: x.label,
+    link: paginaVan[x.id] ? tibSiteLink(paginaVan[x.id], rijen[x.id].id) : tibSiteLink('netwerken'),
+    titel: paginaVan[x.id] ? 'Open dit item op de website' : 'Open de pagina Netwerken op de website; een netwerk heeft geen eigen pagina' }));
+  const stand = !bestaat ? 'Nog niet opgeslagen' : !liveBij.length ? 'Concept, alleen in het CMS'
+    : liveBij.length === inTabbladen.length ? 'Op de website' : 'Alleen op de website bij: ' + liveBij.map(x => x.label).join(', ');
+  // Staat het maar in een deel van de tabbladen online? Dan een knop voor de rest.
+  const nogConcept = liveBij.length ? gekozen.filter(x => rijen[x.id] && !staatLive(x.id)) : [];
+  const weghalen = wil === false && liveBij.length > 0;
+  const melding = gaatOnline.length ? 'Klik op Opslaan om het op de website te zetten.'
+    : weghalen ? 'Klik op Opslaan om het van de website te halen.'
+    : (bestaat && gewijzigd) ? 'Er zijn wijzigingen die nog niet zijn opgeslagen.' : '';
+  // Deelnemers en checklist horen bij een betaalde rij.
+  const betaaldeRijen = tibBetalenAanCms() ? inTabbladen.filter(x => (x.id === 'clubjes' || x.id === 'activiteiten') && rijen[x.id].betaald) : [];
+  const toonTab = betaaldeRijen.length ? tab : 'gegevens';
 
   return (
     <>
+      {bestaat && <TerugHaak onBack={() => { if (magWeg()) terug(); }} />}
       <PageHead title={fd.naam || 'Nieuw item'}
-        sub="Vul het één keer in en vink aan waar het op de website moet komen." />
-      <div className="form-grid">
+        sub={bestaat
+          ? <a href="#" onClick={e => { e.preventDefault(); if (magWeg()) terug(); }} style={{ color: 'var(--accent-2)' }}>← Terug naar Mijn items</a>
+          : 'Vul het één keer in en vink aan waar het op de website moet komen.'}
+        actions={bestaat && !item ? <button className="btn" title="Begin met een leeg formulier"
+          onClick={() => { if (magWeg()) nogEen(); }}><Icon name="plus" size={14} /> Nog een nieuw item</button> : null} />
+      {betaaldeRijen.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+          {[['gegevens', 'Gegevens'], ['deelnemers', 'Deelnemers']].concat(rijen.activiteiten && rijen.activiteiten.betaald ? [['checklist', 'Checklist']] : []).map(([id, label]) => (
+            <button key={id} className="btn btn-sm" title={'Toon ' + label.toLowerCase()} onClick={() => setTab(id)}
+              style={toonTab === id ? { background: 'var(--accent)', color: '#fff', borderColor: 'var(--accent)' } : undefined}>{label}</button>
+          ))}
+        </div>
+      )}
+      {toonTab === 'deelnemers' && betaaldeRijen.map(x => (
+        <div key={x.id}>
+          {betaaldeRijen.length > 1 && <h3 style={{ margin: '12px 0 8px' }}>{x.label}</h3>}
+          <BetaalDeelnemers activiteit={rijen[x.id]} kolom={x.id === 'clubjes' ? 'clubje_id' : undefined} />
+        </div>
+      ))}
+      {toonTab === 'checklist' && rijen.activiteiten && <BetaalChecklist activiteit={rijen.activiteiten} />}
+      <div className="form-grid" style={toonTab !== 'gegevens' ? { display: 'none' } : undefined}>
         <div>
           <div className="form-section">
             {/* Was "Wat is het?" (bevinding schoonvader, 03-12). */}
             <h3>In welk tabblad moet het getoond worden?</h3>
-            <div className="sec-sub">Elk vinkje wordt een eigen item op de site in de juiste rubriek. Het item is in te voeren in één totaalscherm.<br />{wordtGekoppeld
-              ? 'Bewonersinitiatief en activiteit blijven aan elkaar gekoppeld: past u er later één aan, dan gaat de andere mee. Status en betalen stelt u per item in.'
-              : 'Na opslaan zijn de items in de rubrieken separaat aan te passen.'}</div>
+            <div className="sec-sub">{gekozen.length > 1 && koppelTabellen && !wordtGekoppeld
+              ? 'Let op: deze tabbladen kunnen nog niet aan elkaar worden gekoppeld. Het worden losse items in Mijn items.'
+              : 'Het blijft één item, ook in meer tabbladen. Wat u hier aanpast, verandert overal. Een tabblad erbij of eraf? Zet het vinkje aan of uit en klik op Opslaan.'}</div>
             <div className="soort-keuze">
               {TIB_SOORTEN.map(x => (
                 <label key={x.id} className={'soort-vak' + (soorten[x.id] ? ' aan' : '')}>
@@ -4592,13 +4963,20 @@ function NieuwItemScherm({ onNav }) {
                 </label>
               ))}
             </div>
+            {eraf.length > 0 && (
+              <HintCard variant="warn" icon="warn" style={{ marginTop: 12 }}>
+                Na Opslaan wordt het item verwijderd uit: {eraf.map(x => x.label).join(', ')}. Wilt u het alleen tijdelijk van
+                de website halen? Laat het vinkje dan staan en gebruik het schuifje Gepubliceerd.
+              </HintCard>
+            )}
             {uitslag && (
               <HintCard variant="warn" icon="warn" style={{ marginTop: 12 }}>
-                {uitslag.filter(r => r.gelukt).length > 0 && (
-                  <div>Aangemaakt: {uitslag.filter(r => r.gelukt).map(r => r.soort.label.toLowerCase()).join(', ')}.</div>
-                )}
-                <div>Niet gelukt: {uitslag.filter(r => !r.gelukt).map(r => r.soort.label.toLowerCase()).join(', ')}.
-                  Die staan nog aangevinkt — probeer het nog een keer.</div>
+                Niet gelukt: {uitslag.map(x => x.label).join(', ')}. De rest is opgeslagen. Klik nog een keer op Opslaan om het opnieuw te proberen.
+              </HintCard>
+            )}
+            {geladen && geladen.verschil.length > 0 && item && (
+              <HintCard icon="info" style={{ marginTop: 12 }}>
+                Nu nog verschillend per tabblad: {geladen.verschil.join(', ')}. Dat blijft zo, tot u zo'n veld hier aanpast: dan wordt het overal gelijk.
               </HintCard>
             )}
           </div>
@@ -4608,6 +4986,7 @@ function NieuwItemScherm({ onNav }) {
           ) : (<>
           <div className="form-section">
             <h3>Basisgegevens</h3>
+            <div className="sec-sub">Een <span style={{ color: '#b3261e' }}>*</span> is nodig om op te slaan. Wat nodig is om te publiceren, staat rechts bij Publicatie.</div>
             <Field label={alleenNieuws ? 'Titel' : 'Naam'} verplicht>
               <input type="text" value={fd.naam} onChange={e => up('naam', e.target.value)} />
             </Field>
@@ -4653,10 +5032,11 @@ function NieuwItemScherm({ onNav }) {
                 <Field label="Label" hint="Bijvoorbeeld Buurttuin of Winkeliers. Leeg laten geeft Nieuws.">
                   <input type="text" value={fd.nieuws_label} onChange={e => up('nieuws_label', e.target.value)} placeholder="Nieuws" />
                 </Field>
-                <Field label="Auteur" hint="Staat alleen in het CMS, niet op de website. Mag leeg blijven.">
+                <Field label="Auteur" hint="Alleen zichtbaar in het CMS, niet op de website.">
                   <input type="text" value={fd.auteur} onChange={e => up('auteur', e.target.value)} />
                 </Field>
               </div>
+              <Toggle on={!!fd.uitgelicht} label="Uitgelicht op homepagina" sub="Verschijnt in de nieuws-strip" onChange={v => up('uitgelicht', v)} />
             </div>
           )}
 
@@ -4680,7 +5060,7 @@ function NieuwItemScherm({ onNav }) {
 
           {clubOfAct && (
             <BetaalSectie fd={fd} up={up} getal={getal} betaalKolommen={betaalKolommenNieuw}
-              bestaat={false} nieuw soort={heeft('clubjes') ? 'clubjes' : 'activiteiten'} />
+              bestaat={betaaldeRijen.length > 0} nieuw={!betaaldeRijen.length} soort={heeft('clubjes') ? 'clubjes' : 'activiteiten'} />
           )}
 
           {heeft('voorzieningen') && (
@@ -4797,25 +5177,16 @@ function NieuwItemScherm({ onNav }) {
               <span>Komt op</span>
               <strong style={{ textAlign: 'right' }}>{gekozen.length ? gekozen.map(x => x.label).join(', ') : 'Nog niets aangevinkt'}</strong>
             </div>
-            <div className="row"><span>Status</span><strong>Concept</strong></div>
-            <div className="row"><span>Zichtbaarheid</span><strong>Alleen in het CMS</strong></div>
-            <div className="divider"></div>
-            <button className="btn btn-primary btn-sm" style={{ width: '100%' }} disabled={bezig || !gekozen.length}
-              title="Bewaar het als concept; het staat dan nog niet op de website" onClick={() => bewaar(false)}>
-              <Icon name="save" size={13} /> {bezig ? 'Opslaan\u2026' : 'Opslaan'}
-            </button>
-            <button className="btn btn-sm" style={{ width: '100%', marginTop: 8 }} disabled
-              title="Eerst opslaan, dan kunt u het op de website bekijken">
-              <Icon name="eye" size={13} /> Voorvertoning
-            </button>
-            <button className={'btn btn-sm publiceer-knop' + (klaarVoorPubliceren ? ' btn-accent' : '')}
-              style={{ width: '100%', marginTop: 8 }} disabled={bezig || !klaarVoorPubliceren}
-              title={klaarVoorPubliceren ? 'Zet het op de website, in elk aangevinkt tabblad'
-                : 'Eerst de verplichte velden invullen; zie de lijst hieronder'}
-              onClick={() => bewaar(true)}>
-              {klaarVoorPubliceren && <Icon name="check" size={13} />} Publiceren
-            </button>
-            {gekozen.length > 0 && (klaarVoorPubliceren ? (
+            <AssistentPublicatie stand={stand} aan={aan} onAan={v => setWil(v === (liveBij.length > 0) && liveBij.length === inTabbladen.length ? null : v)}
+              schuifUit={!aan && !klaarVoorPubliceren} melding={melding}
+              bezig={bezig} onOpslaan={bewaar} opslaanUit={!gekozen.length} voorvertoningen={voorvertoningen} />
+            {wil === null && nogConcept.length > 0 && (
+              <button className="btn btn-sm" style={{ width: '100%', marginTop: 8 }} disabled={bezig}
+                title="Zet het item ook in deze tabbladen op de website" onClick={() => setWil(true)}>
+                <Icon name="check" size={13} /> Ook publiceren bij: {nogConcept.map(x => x.label.toLowerCase()).join(', ')}
+              </button>
+            )}
+            {gekozen.length > 0 && !(klaarVoorPubliceren && aan) && (klaarVoorPubliceren ? (
               <p style={{ fontSize: 12, color: 'var(--accent-2)', margin: '8px 0 0', fontWeight: 600 }}>
                 Alles ingevuld — klaar om te publiceren.
               </p>
@@ -4828,10 +5199,11 @@ function NieuwItemScherm({ onNav }) {
               </div>
             ))}
             <p style={{ fontSize: 12, color: 'var(--ink-soft)', margin: '10px 0 0' }}>
-              Met <strong>Opslaan</strong> bewaart u het als concept — het staat dan nog niet op de
-              website, en u kunt later verder in <strong>Mijn items</strong>. Beide knoppen gelden voor
-              alles wat aangevinkt is.
+              Na <strong>Opslaan</strong> blijft u in het item. Later verder? Dan vindt u het terug in
+              <strong> Mijn items</strong>. Het schuifje geldt voor alles wat aangevinkt is.
             </p>
+            {bestaat && <ItemActiesOnder magBewerken onOverdragen={bezig ? null : draagOver} onVerwijderen={bezig ? null : verwijder}
+              verwijderTitel="Verwijder dit item definitief, uit alle tabbladen" />}
           </div>
           {notitiesAan === true && <NotitieKaart waarde={notitie} onChange={setNotitie} />}
           <div className="side-card" style={{ background: 'var(--cream-2)' }}>
@@ -4880,7 +5252,13 @@ function MijnItemsScherm({ onNav }) {
         DATA[soort.id].length = 0;
         r.data.forEach(x => DATA[soort.id].push(x));
       }
-      r.data.forEach(x => alles.push({ soort, rij: x }));
+      // Rijen met hetzelfde koppel_id zijn samen één item, ook als het in meer
+      // tabbladen staat. Alleen eigen rijen: wat is overgedragen, hoort er niet bij.
+      r.data.filter(x => x.eigenaar_id === tibMijnGebruikerId()).forEach(x => {
+        const samen = x.koppel_id && alles.find(g => g.koppelId === x.koppel_id && !g.rijen[soort.id]);
+        if (samen) { samen.rijen[soort.id] = x; samen.soorten.push(soort); return; }
+        alles.push({ sleutel: soort.id + '-' + x.id, koppelId: x.koppel_id || null, soorten: [soort], rijen: { [soort.id]: x }, rij: x });
+      });
     });
     alles.sort((a, b) => String(b.rij.aangemaakt_op || '').localeCompare(String(a.rij.aangemaakt_op || '')));
     setRijen(alles);
@@ -4889,17 +5267,12 @@ function MijnItemsScherm({ onNav }) {
 
   if (bewerken) {
     const terug = () => setBewerken(null);
-    const { soort, rij } = bewerken;
-    if (soort.id === 'clubjes') return <ClubjeEdit id={rij.id} onBack={terug} />;
-    if (soort.id === 'activiteiten') return <ActiviteitEdit item={DATA.activiteiten.find(a => a.id === rij.id) || rij} onBack={terug} />;
-    if (soort.id === 'nieuws') return <NieuwsEdit item={DATA.nieuws.find(n => n.id === rij.id) || rij} onBack={terug} />;
-    if (soort.id === 'voorzieningen') return <VoorzieningEdit item={rij} onBack={terug} onOpgeslagen={laad} />;
-    if (soort.id === 'netwerken') return <NetwerkEdit item={DATA.netwerken.find(n => String(n.id) === String(rij.id)) || rij} onBack={terug} onOpgeslagen={laad} />;
+    return <NieuwItemScherm key={bewerken.sleutel} onNav={onNav} item={bewerken.rijen} onBack={terug} />;
   }
 
   const zichtbaar = (rijen || [])
-    .filter(x => filter === 'alle' || x.soort.id === filter)
-    .filter(x => !zoek || [x.rij.naam, x.rij.titel, x.rij.korte_omschrijving, x.rij.samenvatting, x.soort.label]
+    .filter(x => filter === 'alle' || !!x.rijen[filter])
+    .filter(x => !zoek || [x.rij.naam, x.rij.titel, x.rij.korte_omschrijving, x.rij.samenvatting].concat(x.soorten.map(q => q.label))
       .filter(Boolean).join(' ').toLowerCase().includes(zoek.toLowerCase()));
 
   return (
@@ -4930,14 +5303,19 @@ function MijnItemsScherm({ onNav }) {
             sub={rijen.length ? 'Pas het zoeken of de keuze aan.' : 'Klik op Nieuw item om iets toe te voegen.'} />
         ) : (
           <table className="table">
-            <thead><tr><th>Soort</th><th>Naam</th><th>Status</th><th>Aangemaakt</th><th></th></tr></thead>
+            <thead><tr><th>Tabblad</th><th>Naam</th><th>Status</th><th>Aangemaakt</th><th></th></tr></thead>
             <tbody>
               {zichtbaar.map(x => (
-                <tr key={x.soort.id + '-' + x.rij.id} style={{ cursor: 'pointer' }} onClick={() => setBewerken(x)}>
-                  <td><span className="soort-label"><Icon name={x.soort.icoon} size={12} /> {x.soort.label}</span></td>
+                <tr key={x.sleutel} style={{ cursor: 'pointer' }} onClick={() => setBewerken(x)}>
+                  <td><div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{x.soorten.map(q => (
+                    <span key={q.id} className="soort-label"><Icon name={q.icoon} size={12} /> {q.label}</span>))}</div></td>
                   <td><strong>{x.rij.naam || x.rij.titel || '(zonder naam)'}</strong></td>
-                  <td>{tibItemStatus(x.soort.id, x.rij) === 'Gepubliceerd'
-                    ? <Pill variant="published">Gepubliceerd</Pill> : <Pill variant="draft">Concept</Pill>}</td>
+                  <td>{(() => {
+                    const live = x.soorten.filter(q => tibItemStatus(q.id, x.rijen[q.id]) === 'Gepubliceerd');
+                    if (!live.length) return <Pill variant="draft">Concept</Pill>;
+                    if (live.length === x.soorten.length) return <Pill variant="published">Gepubliceerd</Pill>;
+                    return <span title={'Op de website bij: ' + live.map(q => q.label).join(', ')}><Pill variant="draft">Deels gepubliceerd</Pill></span>;
+                  })()}</td>
                   <td style={{ color: 'var(--ink-soft)', fontSize: 12.5 }}>{x.rij.aangemaakt_op ? tibAanmaakMoment(x.rij.aangemaakt_op) : '—'}</td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                     <button className="btn btn-sm btn-ghost" title="Open dit item"><Icon name="edit" size={13} /></button>
@@ -4945,8 +5323,8 @@ function MijnItemsScherm({ onNav }) {
                       onClick={async e => {
                         e.stopPropagation();
                         const naam = x.rij.naam || x.rij.titel || 'dit item';
-                        if (!window.confirm(x.soort.label + ' "' + naam + '" definitief verwijderen?\n\nDit kan niet ongedaan worden gemaakt.')) return;
-                        await window.__supabaseDelete(x.soort.id, x.rij.id);
+                        if (!window.confirm('"' + naam + '" definitief verwijderen uit: ' + x.soorten.map(q => q.label).join(', ') + '?\n\nDit kan niet ongedaan worden gemaakt.')) return;
+                        for (const q of x.soorten) await tibRijWeg(q.id, x.rijen[q.id]);
                         window.__syncToSite && window.__syncToSite();
                         laad();
                       }}><Icon name="trash" size={13} /></button>
@@ -5072,7 +5450,7 @@ function BetaalSectie({ fd, up, getal, betaalKolommen, bestaat, soort, nieuw }) 
           )}
           <HintCard icon="info" style={{ marginTop: 14 }}>
             Deelnemers betalen op de website via Mollie; onder <strong>Deelnemers</strong> zie je vanzelf wie er betaald heeft.
-            {nieuw ? <> Na het opslaan staan de deelnemers in het bewerkscherm, onder het tabblad Deelnemers.</>
+            {nieuw ? <> Na het opslaan staan de deelnemers bovenaan dit scherm, onder Deelnemers.</>
               : !bestaat && <> Sla {soort === 'clubjes' ? 'het bewonersinitiatief' : 'de activiteit'} eerst op, dan {soort === 'clubjes' ? 'verschijnt het tabblad Deelnemers' : 'verschijnen de tabbladen Deelnemers en Checklist'}.</>}
           </HintCard>
         </>
@@ -11949,6 +12327,7 @@ function App() {
   const routeRef = React.useRef(route);
   routeRef.current = route;
   function gaNaar(nieuw) {
+    if (nieuw && nieuw === route) window.dispatchEvent(new Event('tib-zelfde-scherm'));
     if (!nieuw || nieuw === route) return;
     try { window.history.pushState({ tibRoute: nieuw }, '', '#' + nieuw); } catch (e) {}
     setRoute(nieuw);

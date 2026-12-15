@@ -9,6 +9,16 @@
 - [ ] `VOLGENDE-GESPREK.md` bijwerken (verouderd).
 - [x] Proefbetaling activiteit gedaan (14-12, testsleutel, TIB-AJ7B6EKPMFX3).
 
+**Bevindingen Armando, rol redactie-assistent (15-12)**
+- [x] Stap 1, live gezet 15-12: adres sprong naar Wassenaar, in het item
+      blijven na Opslaan, overal één schuifje Gepubliceerd, kolom "Tabblad", auteur vooraf ingevuld,
+      fototekst en plakvak, "optioneel" weg, voorvertoning van de voorziening zelf.
+- [x] Stap 2, live gezet 15-12 (getest met een nepdatabase): één item in meerdere
+      tabbladen (één formulier, één regel in Mijn items) en een waarschuwing bij een dubbele naam
+      in hetzelfde tabblad.
+- [x] `sql/item-in-meer-tabbladen.sql` gedraaid door Giovanny op 15-12 (controle gaf 5).
+- [ ] Met een echt assistent-account één item in alle tabbladen proberen.
+
 **Eerst beslissen (Margareth / schoonvader / Giovanny)**
 - [ ] **Eén item in meerdere tabbladen** in plaats van losse kopieën (bevinding schoonvader).
       Keuzes: Buurtatlas als hoofdscherm.
